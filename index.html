@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SyllabTrack Pro — Syllabus Routine & Goal Tracker</title>
+  <meta name="theme-color" content="#143282" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SyllabTrack" />
+
+  <link id="pwa-manifest-link" rel="manifest" href="./manifest.json" />
+  <link id="pwa-icon-link" rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { sans: ['Inter', 'Hind Siliguri', 'system-ui', 'sans-serif'] } } }
+    };
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    body { font-family: 'Inter', 'Hind Siliguri', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
+    @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-up { animation: fadeSlideUp 0.25s ease-out forwards; }
+    .donut-ring { transition: stroke-dashoffset 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200 selection:bg-blue-500 selection:text-white">
+
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-[92vw] sm:max-w-sm pointer-events-none"></div>
+
+  <div id="modal-backdrop" class="fixed inset-0 z-[90] hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="modal-box" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-fade-up">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+        <h3 id="modal-title" class="text-lg font-bold text-slate-900 dark:text-white">Modal</h3>
+        <button onclick="closeModal()" class="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto flex-1 text-sm"></div>
+      <div id="modal-footer" class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2 bg-slate-50/70 dark:bg-slate-900/70"></div>
+    </div>
+  </div>
+
+  <div id="app" class="min-h-screen flex flex-col">
+    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+      <img src="./icon-192.png" onerror="this.style.display='none'" alt="Logo" class="w-20 h-20 mb-4 drop-shadow-xl animate-pulse" />
+      <h1 class="text-xl font-bold tracking-tight">SyllabTrack Pro</h1>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Loading syllabus & study workspace...</p>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // GOOGLE APPS SCRIPT WEB APP URL (Paste your deployed /exec URL here)
+    // =========================================================================
+    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycby4eCrNGFV596QxascEdryWja1ro8RtXWOMhpTMslZzTs8eq7tK0pciuY-xL99gpp5A/exec";
+
+    const APP_LOGO_IMG = '<img src="./icon-192.png" alt="SyllabTrack" class="w-full h-full object-contain" />';
+
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (state.initialized) render();
+    });
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    const I18N = {
+      en: {
+        appName: 'SyllabTrack Pro', tagline: 'Smart Syllabus-Based Study Routine & Goal Tracker',
+        login: 'Student Login', signup: 'Student Sign Up', adminLoginTitle: 'Admin Sign In',
+        adminLoginDesc: 'Restricted access for system administrators only.',
+        mobile: 'Mobile Number', mobilePlaceholder: 'e.g., 017XXXXXXXX',
+        password: 'Password', passwordPlaceholder: 'Enter your password',
+        fullName: 'Full Name', namePlaceholder: 'Enter your full name',
+        classLevel: 'Class / Level', subClass: 'Select Class',
+        customClass: 'Write Your Class / Course', customClassPlaceholder: 'e.g., Honours 1st Year, Admission, Class 8',
+        division: 'Division / Group', selectOption: 'Select an option',
+        loginBtn: 'Sign In', signupBtn: 'Create Student Account',
+        noAccount: "Don't have an account?", haveAccount: 'Already registered?',
+        createOne: 'Sign Up Now', signInHere: 'Sign In Here', logout: 'Logout', installApp: 'Install App',
+        tabSummary: 'Summary', tabSyllabus: 'Syllabus', tabRoutine: 'Routine',
+        tabAnalytics: 'Charts', tabAlerts: 'Alerts', tabProfile: 'Profile',
+        adminOverview: 'Overview', adminSyllabus: 'Subjects & Chapters', adminSubsections: 'Default Sections',
+        adminNotifs: 'Notifications', adminStudents: 'Students', adminProfile: 'Admin Profile',
+        common: 'Common (All Divisions)', difficulty: 'Difficulty', importance: 'Importance', year: 'Year',
+        basic: 'Basic', mcq: 'MCQ', sq: 'SQ', cq: 'CQ', exam: 'Exam',
+        basicComplete: 'Complete', basicPartial: 'Partial', completed: 'Completed', remaining: 'Remaining',
+        overallProgress: 'Total Syllabus Progress', daysLeft: 'Days Left', overdue: 'Overdue',
+        noGoal: 'No Goal Set', setGoal: 'Set Goal Deadline', hideSubject: 'Exclude Subject',
+        hideChapter: 'Exclude Chapter', hiddenItems: 'Excluded Items', restore: 'Restore',
+        addSubsection: 'Add Custom Item', addExam: 'Log Exam', examsTaken: 'Exams Taken',
+        avgMarks: 'Avg Score', whatDone: 'Completed Items', whatLeft: 'Remaining Items',
+        activeSubjects: 'Active Subjects', totalChapters: 'Active Chapters',
+        copyAdminLink: 'Copy Admin Login Link', saveChanges: 'Save Changes', cancel: 'Cancel',
+        delete: 'Delete', add: 'Add', close: 'Close', sheetsSynced: 'Google Sheets Synced',
+        localSaved: 'Local Storage Mode', syncing: 'Syncing...',
+        threeDayAlert: '3-Day Goal Reminder', oneDayAlert: '1-Day Urgent Reminder',
+        noAlerts: 'All caught up! No urgent goal reminders right now.',
+        addCustomSubject: 'Add Custom Subject', addCustomChapter: 'Add Custom Chapter', refreshData: 'Sync Now'
+      },
+      bn: {
+        appName: 'সিলেবাসট্র্যাক প্রো', tagline: 'সিলেবাস-ভিত্তিক স্মার্ট পড়াশোনার রুটিন ও গোল ট্র্যাকার',
+        login: 'শিক্ষার্থী লগ ইন', signup: 'শিক্ষার্থী সাইন আপ', adminLoginTitle: 'অ্যাডমিন লগ ইন',
+        adminLoginDesc: 'শুধুমাত্র অ্যাডমিনদের জন্য সংরক্ষিত লগ ইন প্যানেল।',
+        mobile: 'মোবাইল নাম্বার', mobilePlaceholder: 'যেমন: 017XXXXXXXX',
+        password: 'পাসওয়ার্ড', passwordPlaceholder: 'আপনার পাসওয়ার্ড দিন',
+        fullName: 'পূর্ণ নাম', namePlaceholder: 'আপনার নাম লিখুন',
+        classLevel: 'শ্রেণি / লেভেল', subClass: 'শ্রেণি নির্বাচন করুন',
+        customClass: 'নিজের শ্রেণি / কোর্স লিখুন', customClassPlaceholder: 'যেমন: অনার্স ১ম বর্ষ, অ্যাডমিশন, ৮ম শ্রেণি',
+        division: 'বিভাগ', selectOption: 'নির্বাচন করুন',
+        loginBtn: 'লগ ইন করুন', signupBtn: 'অ্যাকাউন্ট তৈরি করুন',
+        noAccount: 'অ্যাকাউন্ট নেই?', haveAccount: 'আগে থেকেই অ্যাকাউন্ট আছে?',
+        createOne: 'সাইন আপ করুন', signInHere: 'লগ ইন করুন', logout: 'লগ আউট', installApp: 'অ্যাপ ইন্সটল',
+        tabSummary: 'সামারি', tabSyllabus: 'সিলেবাস', tabRoutine: 'রুটিন',
+        tabAnalytics: 'চার্ট ও হিসাব', tabAlerts: 'নোটিফিকেশন', tabProfile: 'প্রোফাইল',
+        adminOverview: 'ওভারভিউ', adminSyllabus: 'সাবজেক্ট ও চ্যাপ্টার', adminSubsections: 'ডিফল্ট সাব-সেকশন',
+        adminNotifs: 'নোটিফিকেশন মেসেজ', adminStudents: 'শিক্ষার্থী তালিকা', adminProfile: 'অ্যাডমিন প্রোফাইল',
+        common: 'কমন (সকল বিভাগ)', difficulty: 'কঠিন্য', importance: 'গুরুত্ব', year: 'সাল',
+        basic: 'বেসিক', mcq: 'MCQ', sq: 'SQ', cq: 'CQ', exam: 'এক্সাম',
+        basicComplete: 'সম্পূর্ণ শেষ', basicPartial: 'আংশিক শেষ', completed: 'সম্পন্ন', remaining: 'বাকি আছে',
+        overallProgress: 'মোট সিলেবাস অগ্রগতি', daysLeft: 'দিন বাকি', overdue: 'সময় পার হয়েছে',
+        noGoal: 'গোল সেট করা নেই', setGoal: 'গোল টাইমলাইন সেট করুন', hideSubject: 'সাবজেক্ট বাদ দিন',
+        hideChapter: 'চ্যাপ্টার বাদ দিন', hiddenItems: 'বাদ দেওয়া তালিকা', restore: 'ফিরিয়ে আনুন',
+        addSubsection: 'নিজের আইটেম যোগ করুন', addExam: 'এক্সাম যুক্ত করুন', examsTaken: 'মোট এক্সাম',
+        avgMarks: 'গড় নম্বর', whatDone: 'যা যা শেষ হয়েছে', whatLeft: 'যা যা বাকি আছে',
+        activeSubjects: 'সক্রিয় সাবজেক্ট', totalChapters: 'সক্রিয় চ্যাপ্টার',
+        copyAdminLink: 'অ্যাডমিন লিংক কপি করুন', saveChanges: 'সংরক্ষণ করুন', cancel: 'বাতিল',
+        delete: 'মুছুন', add: 'যোগ করুন', close: 'বন্ধ করুন', sheetsSynced: 'গুগল শিট সিঙ্ক চালু',
+        localSaved: 'লোকাল স্টোরেজ মোড', syncing: 'সিঙ্ক হচ্ছে...',
+        threeDayAlert: '৩ দিন আগের রিমাইন্ডার', oneDayAlert: '১ দিন আগের জরুরি রিমাইন্ডার',
+        noAlerts: 'এই মুহূর্তে কোনো জরুরি ডেডলাইন রিমাইন্ডার নেই।',
+        addCustomSubject: 'নিজের সাবজেক্ট যোগ করুন', addCustomChapter: 'নিজের চ্যাপ্টার যোগ করুন', refreshData: 'রিফ্রেশ'
+      }
+    };
+    const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
+
+    const DEFAULT_META = {
+      adminUsername: 'admin', adminPassword: 'admin123',
+      adminProfile: { name: 'System Administrator', title: 'Academic Coordinator', contact: '01700000000' },
+      defaultSubsections: {
+        mcq: ['Textbook MCQ', 'Board Questions (2018-2024)', 'Test Paper Practice'],
+        sq: ['Knowledge (ক)', 'Comprehension (খ)', 'Formula & Short Notes'],
+        cq: ['Board CQ Practice', 'Creative Model CQ']
+      },
+      notificationTemplates: {
+        threeDays: 'Heads up! Only 3 days left to finish {subject} before your goal deadline ({date}). Current progress: {progress}%. Stay focused!',
+        oneDay: 'Urgent Reminder! Just 1 day remaining to complete {subject} (Deadline: {date}). {remaining}% is still left — give it your final push!'
+      }
+    };
+
+    const SEED_SUBJECTS = [
+      { id: 'sub_hsc_ict', name: 'ICT (Information & Communication Technology)', level: 'HSC', isCommon: true, division: '', order: 1 },
+      { id: 'sub_hsc_bng1', name: 'Bangla 1st Paper', level: 'HSC', isCommon: true, division: '', order: 2 },
+      { id: 'sub_hsc_phy1', name: 'Physics 1st Paper', level: 'HSC', isCommon: false, division: 'Science', order: 3 },
+      { id: 'sub_hsc_chem1', name: 'Chemistry 1st Paper', level: 'HSC', isCommon: false, division: 'Science', order: 4 },
+      { id: 'sub_hsc_math1', name: 'Higher Math 1st Paper', level: 'HSC', isCommon: false, division: 'Science', order: 5 },
+      { id: 'sub_hsc_acc1', name: 'Accounting 1st Paper', level: 'HSC', isCommon: false, division: 'Business Studies', order: 6 },
+      { id: 'sub_hsc_eco1', name: 'Economics 1st Paper', level: 'HSC', isCommon: false, division: 'Humanities', order: 7 },
+      { id: 'sub_ssc_math', name: 'General Mathematics', level: 'SSC', isCommon: true, division: '', order: 1 },
+      { id: 'sub_ssc_eng1', name: 'English 1st Paper', level: 'SSC', isCommon: true, division: '', order: 2 },
+      { id: 'sub_ssc_phy', name: 'Physics (SSC)', level: 'SSC', isCommon: false, division: 'Science', order: 3 },
+      { id: 'sub_ssc_chem', name: 'Chemistry (SSC)', level: 'SSC', isCommon: false, division: 'Science', order: 4 },
+      { id: 'sub_ssc_acc', name: 'Accounting (SSC)', level: 'SSC', isCommon: false, division: 'Business Studies', order: 5 },
+      { id: 'sub_ssc_hist', name: 'History of Bangladesh', level: 'SSC', isCommon: false, division: 'Humanities', order: 6 }
+    ];
+
+    const SEED_CHAPTERS = [
+      { id: 'ch_ict_3', subjectId: 'sub_hsc_ict', number: 3, name: 'Number Systems & Digital Devices', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 6, sq: 3, cq: 2 }, { year: 2023, mcq: 5, sq: 2, cq: 2 }] },
+      { id: 'ch_ict_4', subjectId: 'sub_hsc_ict', number: 4, name: 'Web Design & HTML', difficulty: 'Easy', importance: 'High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 1 }] },
+      { id: 'ch_ict_5', subjectId: 'sub_hsc_ict', number: 5, name: 'Programming Language (C)', difficulty: 'Hard', importance: 'Very High', boardStats: [{ year: 2024, mcq: 5, sq: 2, cq: 2 }] },
+      { id: 'ch_bng_1', subjectId: 'sub_hsc_bng1', number: 1, name: 'Oporichita (অপরিচিতা)', difficulty: 'Easy', importance: 'High', boardStats: [{ year: 2024, mcq: 3, sq: 2, cq: 1 }] },
+      { id: 'ch_phy1_2', subjectId: 'sub_hsc_phy1', number: 2, name: 'Vector', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 1 }] },
+      { id: 'ch_phy1_4', subjectId: 'sub_hsc_phy1', number: 4, name: 'Newtonian Mechanics', difficulty: 'Hard', importance: 'Very High', boardStats: [{ year: 2024, mcq: 5, sq: 3, cq: 2 }] },
+      { id: 'ch_chem1_2', subjectId: 'sub_hsc_chem1', number: 2, name: 'Qualitative Chemistry', difficulty: 'Hard', importance: 'Very High', boardStats: [{ year: 2024, mcq: 6, sq: 3, cq: 2 }] },
+      { id: 'ch_math1_1', subjectId: 'sub_hsc_math1', number: 1, name: 'Matrix & Determinants', difficulty: 'Easy', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 1, cq: 1 }] },
+      { id: 'ch_acc1_1', subjectId: 'sub_hsc_acc1', number: 1, name: 'Introduction to Accounting', difficulty: 'Easy', importance: 'High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 1 }] },
+      { id: 'ch_eco1_2', subjectId: 'sub_hsc_eco1', number: 2, name: 'Consumer & Producer Behavior', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 5, sq: 2, cq: 2 }] },
+      { id: 'ch_ssc_m3', subjectId: 'sub_ssc_math', number: 3, name: 'Algebraic Expressions', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 2 }] },
+      { id: 'ch_ssc_m9', subjectId: 'sub_ssc_math', number: 9, name: 'Trigonometric Ratio', difficulty: 'Hard', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 1, cq: 2 }] },
+      { id: 'ch_ssc_e1', subjectId: 'sub_ssc_eng1', number: 1, name: 'Unit 1: Good Citizens', difficulty: 'Easy', importance: 'Medium', boardStats: [{ year: 2024, mcq: 5, sq: 5, cq: 0 }] },
+      { id: 'ch_ssc_p2', subjectId: 'sub_ssc_phy', number: 2, name: 'Motion (গতি)', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 1 }] },
+      { id: 'ch_ssc_c4', subjectId: 'sub_ssc_chem', number: 4, name: 'Periodic Table', difficulty: 'Medium', importance: 'Very High', boardStats: [{ year: 2024, mcq: 5, sq: 2, cq: 2 }] },
+      { id: 'ch_ssc_a2', subjectId: 'sub_ssc_acc', number: 2, name: 'Transactions (লেনদেন)', difficulty: 'Easy', importance: 'Very High', boardStats: [{ year: 2024, mcq: 4, sq: 2, cq: 1 }] },
+      { id: 'ch_ssc_h1', subjectId: 'sub_ssc_hist', number: 1, name: 'Introduction to History', difficulty: 'Easy', importance: 'Medium', boardStats: [{ year: 2024, mcq: 3, sq: 2, cq: 1 }] }
+    ];
+
+    const LS_DB_KEY = 'syllabtrack_pro_db_v2';
+    const LS_PREF_KEY = 'syllabtrack_pro_pref_v2';
+    const safeLsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+    const safeLsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    const savedPref = safeLsGet(LS_PREF_KEY) || {};
+
+    const state = {
+      initialized: false, apiConnected: false, isSyncing: false,
+      lang: savedPref.lang || 'en',
+      theme: savedPref.theme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+      isAdminRoute: false, authScreen: 'login', currentUser: savedPref.currentUser || null,
+      studentTab: 'summary', adminTab: 'overview', expandedSubjectIds: {},
+      adminFilterLevel: 'HSC', adminSelectedSubjectId: null, showHiddenDrawer: false,
+      meta: JSON.parse(JSON.stringify(DEFAULT_META)),
+      subjects: JSON.parse(JSON.stringify(SEED_SUBJECTS)),
+      chapters: JSON.parse(JSON.stringify(SEED_CHAPTERS)),
+      students: {}, routines: {}, logoTapCount: 0, logoTapTimer: null
+    };
+
+    function savePrefs() { safeLsSet(LS_PREF_KEY, { lang: state.lang, theme: state.theme, currentUser: state.currentUser }); }
+    function saveLocalDb() { safeLsSet(LS_DB_KEY, { meta: state.meta, subjects: state.subjects, chapters: state.chapters, students: state.students, routines: state.routines }); }
+    function loadLocalDb() {
+      const c = safeLsGet(LS_DB_KEY);
+      if (c) {
+        if (c.meta) state.meta = { ...JSON.parse(JSON.stringify(DEFAULT_META)), ...c.meta };
+        if (Array.isArray(c.subjects) && c.subjects.length) state.subjects = c.subjects;
+        if (Array.isArray(c.chapters) && c.chapters.length) state.chapters = c.chapters;
+        if (c.students) state.students = c.students;
+        if (c.routines) state.routines = c.routines;
+      }
+    }
+
+    async function apiPost(action, payload) {
+      saveLocalDb();
+      if (!APPS_SCRIPT_URL) return { ok: true, localOnly: true };
+      state.isSyncing = true; updateSyncBadge();
+      try {
+        const res = await fetch(APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, payload }) });
+        const data = await res.json();
+        state.apiConnected = true;
+        return data;
+      } catch (err) {
+        showToast('Saved locally. Cloud sync will retry online.', 'warn');
+        return { ok: false, error: err.message };
+      } finally { state.isSyncing = false; updateSyncBadge(); }
+    }
+
+    async function loadFromAppsScript(silent = false) {
+      loadLocalDb();
+      if (!APPS_SCRIPT_URL) { state.apiConnected = false; state.initialized = true; render(); return; }
+      state.isSyncing = true; if (state.initialized) updateSyncBadge();
+      try {
+        const res = await fetch(APPS_SCRIPT_URL + '?action=loadAll&t=' + Date.now());
+        const data = await res.json();
+        if (data && data.ok) {
+          state.apiConnected = true;
+          if (data.meta && Object.keys(data.meta).length) state.meta = { ...JSON.parse(JSON.stringify(DEFAULT_META)), ...data.meta };
+          if (Array.isArray(data.subjects) && data.subjects.length) state.subjects = data.subjects;
+          else await apiPost('seedDefaults', { meta: DEFAULT_META, subjects: SEED_SUBJECTS, chapters: SEED_CHAPTERS });
+          if (Array.isArray(data.chapters) && data.chapters.length) state.chapters = data.chapters;
+          if (data.students) state.students = data.students;
+          if (data.routines) state.routines = data.routines;
+          if (state.currentUser && state.currentUser.role === 'student' && state.students[state.currentUser.mobile]) {
+            state.currentUser = { role: 'student', ...state.students[state.currentUser.mobile] };
+            savePrefs();
+          }
+          saveLocalDb();
+          if (!silent && state.initialized) showToast('Synced with Google Sheets!', 'success');
+        }
+      } catch (err) {
+        state.apiConnected = false;
+        if (!silent) showToast('Local cache active.', 'warn');
+      } finally { state.isSyncing = false; state.initialized = true; render(); }
+    }
+
+    function updateSyncBadge() {
+      const el = document.getElementById('sync-status-text');
+      if (el) el.textContent = state.isSyncing ? t('syncing') : (state.apiConnected ? t('sheetsSynced') : t('localSaved'));
+    }
+    function checkAdminRoute() {
+      const p = new URLSearchParams(location.search), h = (location.hash || '').toLowerCase();
+      state.isAdminRoute = p.get('portal') === 'admin' || p.get('admin') === 'true' || h === '#admin' || h === '#/admin';
+    }
+    function applyTheme() { document.documentElement.classList.toggle('dark', state.theme === 'dark'); }
+
+    function getStudentRoutine(m) {
+      if (!state.routines[m]) state.routines[m] = { mobile: m, excludedSubjects: [], excludedChapters: [], subjectGoals: {}, chapterProgress: {}, readNotifs: [] };
+      return state.routines[m];
+    }
+    async function persistRoutine(m) { await apiPost('saveRoutine', { mobile: m, routine: getStudentRoutine(m) }); }
+    function getChapterProg(m, chId) {
+      const r = getStudentRoutine(m); r.chapterProgress = r.chapterProgress || {};
+      if (!r.chapterProgress[chId]) r.chapterProgress[chId] = { basic: 'none', customAdded: { mcq: [], sq: [], cq: [] }, customRemoved: { mcq: [], sq: [], cq: [] }, checked: { mcq: [], sq: [], cq: [] }, exams: [] };
+      const p = r.chapterProgress[chId];
+      p.customAdded = p.customAdded || { mcq: [], sq: [], cq: [] };
+      p.customRemoved = p.customRemoved || { mcq: [], sq: [], cq: [] };
+      p.checked = p.checked || { mcq: [], sq: [], cq: [] };
+      p.exams = p.exams || [];
+      return p;
+    }
+    function getEffectiveSubsections(m, chId, sec) {
+      const defs = (state.meta.defaultSubsections && state.meta.defaultSubsections[sec]) || [];
+      const p = getChapterProg(m, chId);
+      return [...new Set([...defs.filter(i => !(p.customRemoved[sec] || []).includes(i)), ...(p.customAdded[sec] || [])])];
+    }
+    function getStudentSubjects(stu, includeEx = false) {
+      const ex = getStudentRoutine(stu.mobile).excludedSubjects || [];
+      return state.subjects.filter(s => {
+        if (!includeEx && ex.includes(s.id)) return false;
+        if (s.customOwnerMobile) return String(s.customOwnerMobile) === String(stu.mobile);
+        if (stu.level === 'OTHERS') return s.level === 'OTHERS';
+        return s.level === stu.level && (s.isCommon || s.division === stu.division);
+      }).sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
+    }
+    function getSubjectChapters(stu, subId, includeEx = false) {
+      const ex = getStudentRoutine(stu.mobile).excludedChapters || [];
+      return state.chapters.filter(c => c.subjectId === subId && (includeEx || !ex.includes(c.id))).sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0));
+    }
+    function calcChapterMetrics(m, ch) {
+      const p = getChapterProg(m, ch.id), doneItems = [], leftItems = [];
+      let basicScore = p.basic === 'complete' ? 20 : (p.basic === 'partial' ? 10 : 0);
+      if (p.basic === 'complete') doneItems.push(ch.name + ': Basic (Complete)');
+      else if (p.basic === 'partial') { doneItems.push(ch.name + ': Basic (Partial)'); leftItems.push(ch.name + ': Basic (Remaining)'); }
+      else leftItems.push(ch.name + ': Basic');
+      const w = { mcq: 25, sq: 25, cq: 20 }; let secScore = 0;
+      ['mcq', 'sq', 'cq'].forEach(sec => {
+        const items = getEffectiveSubsections(m, ch.id, sec);
+        const chk = (p.checked[sec] || []).filter(x => items.includes(x));
+        if (!items.length) secScore += w[sec];
+        else {
+          secScore += (chk.length / items.length) * w[sec];
+          chk.forEach(i => doneItems.push(sec.toUpperCase() + ': ' + i));
+          items.filter(i => !chk.includes(i)).forEach(i => leftItems.push(sec.toUpperCase() + ': ' + i));
+        }
+      });
+      const examCount = (p.exams || []).length;
+      if (examCount) doneItems.push(ch.name + ': ' + examCount + ' Exam(s)'); else leftItems.push(ch.name + ': Exam');
+      return { percent: Math.round(basicScore + secScore + (examCount ? 10 : 0)), doneItems, leftItems, examCount, exams: p.exams || [] };
+    }
+    function calcSubjectMetrics(stu, sub) {
+      const chs = getSubjectChapters(stu, sub.id, false);
+      const goalIso = (getStudentRoutine(stu.mobile).subjectGoals || {})[sub.id] || null;
+      let totalPct = 0, doneList = [], leftList = [], totalExams = 0, examPctSum = 0;
+      chs.forEach(c => {
+        const m = calcChapterMetrics(stu.mobile, c);
+        totalPct += m.percent; doneList.push(...m.doneItems); leftList.push(...m.leftItems); totalExams += m.examCount;
+        m.exams.forEach(ex => { if (Number(ex.total) > 0) examPctSum += (Number(ex.obtained) / Number(ex.total)) * 100; });
+      });
+      const percent = chs.length ? Math.round(totalPct / chs.length) : 0;
+      let daysLeft = null, goalStatus = 'none';
+      if (goalIso) {
+        const diff = new Date(goalIso).getTime() - Date.now();
+        const hrs = Math.ceil(diff / 3600000); daysLeft = Math.ceil(diff / 86400000);
+        goalStatus = diff <= 0 ? 'overdue' : hrs <= 24 ? 'warn1' : hrs <= 72 ? 'warn3' : 'ok';
+      }
+      return { subject: sub, chapterCount: chs.length, percent, remaining: 100 - percent, doneList, leftList, totalExams, avgExamScore: totalExams ? Math.round(examPctSum / totalExams) : null, goalIso, daysLeft, goalStatus };
+    }
+    function getGoalNotifications(stu) {
+      const readSet = new Set(getStudentRoutine(stu.mobile).readNotifs || []), alerts = [];
+      getStudentSubjects(stu, false).forEach(sub => {
+        const m = calcSubjectMetrics(stu, sub);
+        if (!m.goalIso || m.percent >= 100) return;
+        const fDate = new Date(m.goalIso).toLocaleString(state.lang === 'bn' ? 'bn-BD' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const fill = (tpl) => (tpl || '').replaceAll('{subject}', sub.name).replaceAll('{date}', fDate).replaceAll('{progress}', String(m.percent)).replaceAll('{remaining}', String(m.remaining));
+        if (m.goalStatus === 'warn1' || m.goalStatus === 'overdue') {
+          const id = 'notif_1d_' + sub.id + '_' + m.goalIso;
+          alerts.push({ id, type: '1day', title: m.goalStatus === 'overdue' ? sub.name + ' — ' + t('overdue') : t('oneDayAlert'), message: fill(state.meta.notificationTemplates?.oneDay || DEFAULT_META.notificationTemplates.oneDay), deadline: fDate, isRead: readSet.has(id) });
+        } else if (m.goalStatus === 'warn3') {
+          const id = 'notif_3d_' + sub.id + '_' + m.goalIso;
+          alerts.push({ id, type: '3day', title: t('threeDayAlert'), message: fill(state.meta.notificationTemplates?.threeDays || DEFAULT_META.notificationTemplates.threeDays), deadline: fDate, isRead: readSet.has(id) });
+        }
+      });
+      return alerts;
+    }
+
+    const esc = (s) => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    const escJs = (s) => String(s ?? '').replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('"', '&quot;').replaceAll('\n', ' ');
+
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toast-container');
+      const cls = { success: 'bg-emerald-600 text-white', error: 'bg-rose-600 text-white', warn: 'bg-amber-500 text-slate-950', info: 'bg-slate-900 dark:bg-blue-600 text-white' };
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-medium animate-fade-up ' + (cls[type] || cls.info);
+      el.innerHTML = '<span>' + esc(msg) + '</span>';
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3000);
+    }
+    function openModal(title, body, footer = '') {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = body;
+      document.getElementById('modal-footer').innerHTML = footer || '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('close') + '</button>';
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+    function closeModal() { document.getElementById('modal-backdrop').classList.add('hidden'); }
+    function copyText(txt, msg = 'Copied!') {
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => showToast(msg, 'success')).catch(() => showToast('Copy manually', 'warn'));
+      else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); showToast(msg, 'success'); } catch {} ta.remove(); }
+    }
+    function renderDonut(pct, size = 110, stroke = 10, color = 'text-emerald-500') {
+      const r = (size - stroke) / 2, c = 2 * Math.PI * r, off = c - (Math.min(100, Math.max(0, pct)) / 100) * c;
+      return '<div class="relative inline-flex items-center justify-center" style="width:' + size + 'px;height:' + size + 'px;"><svg width="' + size + '" height="' + size + '" class="-rotate-90"><circle cx="' + size/2 + '" cy="' + size/2 + '" r="' + r + '" stroke="currentColor" stroke-width="' + stroke + '" fill="none" class="text-slate-200 dark:text-slate-800"/><circle cx="' + size/2 + '" cy="' + size/2 + '" r="' + r + '" stroke="currentColor" stroke-width="' + stroke + '" stroke-linecap="round" fill="none" class="donut-ring ' + color + '" stroke-dasharray="' + c + '" stroke-dashoffset="' + off + '"/></svg><div class="absolute inset-0 flex items-center justify-center"><span class="text-xl font-extrabold">' + pct + '%</span></div></div>';
+    }
+    function badgeDifficulty(l) {
+      const s = { Easy: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300', Medium: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300', Hard: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' };
+      return '<span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ' + (s[l] || s.Medium) + '">' + esc(l || 'Medium') + '</span>';
+    }
+    function badgeImportance(l) {
+      const s = { 'Very High': 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300', High: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300', Medium: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300', Low: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' };
+      return '<span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ' + (s[l] || s.High) + '">★ ' + esc(l || 'High') + '</span>';
+    }
+
+    function toggleLang() { state.lang = state.lang === 'en' ? 'bn' : 'en'; savePrefs(); render(); }
+    function toggleTheme() { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); savePrefs(); render(); }
+    function syncNow() { loadFromAppsScript(false); }
+    async function triggerInstallApp() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const ch = await deferredInstallPrompt.userChoice;
+        if (ch.outcome === 'accepted') showToast('App installed!', 'success');
+        deferredInstallPrompt = null; render();
+      } else {
+        openModal(t('installApp'), '<div class="space-y-2 text-xs sm:text-sm"><p><strong>Android (Chrome):</strong> Tap <strong>⋮ Menu</strong> → <strong>Install App</strong> / <strong>Add to Home screen</strong>.</p><p><strong>iOS (Safari):</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</p><p><strong>Desktop:</strong> Click the Install icon in the browser address bar.</p></div>');
+      }
+    }
+    function handleLogoSecretTap() {
+      if (state.currentUser) return;
+      state.logoTapCount++; clearTimeout(state.logoTapTimer);
+      if (state.logoTapCount >= 5) { state.logoTapCount = 0; location.hash = '#admin'; checkAdminRoute(); render(); }
+      else state.logoTapTimer = setTimeout(() => state.logoTapCount = 0, 1400);
+    }
+    function setAuthScreen(m) { state.authScreen = m; render(); }
+    function onSignupLevelChange() {
+      const lv = document.getElementById('su-level')?.value || '';
+      const sw = document.getElementById('su-subclass-wrap'), ss = document.getElementById('su-subclass');
+      const cw = document.getElementById('su-custom-wrap'), dw = document.getElementById('su-division-wrap');
+      if (lv === 'SSC') { sw.classList.remove('hidden'); ss.innerHTML = '<option value="9">Class 9</option><option value="10">Class 10</option>'; cw.classList.add('hidden'); dw.classList.remove('hidden'); }
+      else if (lv === 'HSC') { sw.classList.remove('hidden'); ss.innerHTML = '<option value="11">Class 11</option><option value="12">Class 12</option>'; cw.classList.add('hidden'); dw.classList.remove('hidden'); }
+      else if (lv === 'OTHERS') { sw.classList.add('hidden'); cw.classList.remove('hidden'); dw.classList.add('hidden'); }
+      else { sw.classList.add('hidden'); cw.classList.add('hidden'); dw.classList.add('hidden'); }
+    }
+    async function handleStudentSignup(e) {
+      e.preventDefault();
+      const name = document.getElementById('su-name').value.trim(), level = document.getElementById('su-level').value;
+      const subClass = (level === 'SSC' || level === 'HSC') ? document.getElementById('su-subclass').value : '';
+      const customClass = level === 'OTHERS' ? document.getElementById('su-custom').value.trim() : '';
+      const division = (level === 'SSC' || level === 'HSC') ? document.getElementById('su-division').value : '';
+      const mobile = document.getElementById('su-mobile').value.trim().replace(/\s+/g, '');
+      const password = document.getElementById('su-password').value;
+      if (!name || !level || !mobile || !password) return showToast('Fill all required fields.', 'error');
+      if (level === 'OTHERS' && !customClass) return showToast('Enter your class/course.', 'error');
+      if ((level === 'SSC' || level === 'HSC') && !division) return showToast('Select your division.', 'error');
+      if (state.students[mobile]) return showToast('Mobile already registered. Please sign in.', 'warn');
+      const obj = { mobile, password, name, level, subClass, customClass, division, createdAt: new Date().toISOString() };
+      const res = await apiPost('saveStudent', { student: obj, isSignup: true });
+      if (res && res.duplicate) return showToast('Mobile already registered.', 'warn');
+      state.students[mobile] = obj; await persistRoutine(mobile);
+      state.currentUser = { role: 'student', ...obj }; state.studentTab = 'summary'; savePrefs();
+      showToast('Account created!', 'success'); render();
+    }
+    function handleStudentLogin(e) {
+      e.preventDefault();
+      const mobile = document.getElementById('li-mobile').value.trim().replace(/\s+/g, '');
+      const pass = document.getElementById('li-password').value, stu = state.students[mobile];
+      if (!stu || String(stu.password) !== String(pass)) return showToast('Invalid mobile or password.', 'error');
+      state.currentUser = { role: 'student', ...stu }; state.studentTab = 'summary'; savePrefs();
+      showToast('Welcome back, ' + stu.name + '!', 'success'); render();
+    }
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('adm-user').value.trim(), p = document.getElementById('adm-pass').value;
+      if (u !== (state.meta.adminUsername || 'admin') || p !== (state.meta.adminPassword || 'admin123')) return showToast('Invalid Admin credentials.', 'error');
+      state.currentUser = { role: 'admin', ...state.meta.adminProfile }; state.adminTab = 'overview'; savePrefs();
+      showToast('Admin signed in.', 'success'); render();
+    }
+    function handleLogout() { state.currentUser = null; state.authScreen = 'login'; savePrefs(); render(); }
+    function setStudentTab(tb) { state.studentTab = tb; scrollTo(0, 0); render(); }
+    function setAdminTab(tb) { state.adminTab = tb; scrollTo(0, 0); render(); }
+    function toggleExpandSubject(id) { state.expandedSubjectIds[id] = state.expandedSubjectIds[id] === false ? true : false; render(); }
+    async function setBasicStatus(chId, st) { const m = state.currentUser.mobile, p = getChapterProg(m, chId); p.basic = p.basic === st ? 'none' : st; render(); await persistRoutine(m); }
+    async function toggleSubsectionCheck(chId, sec, item) {
+      const m = state.currentUser.mobile, p = getChapterProg(m, chId), arr = p.checked[sec] || [], idx = arr.indexOf(item);
+      if (idx >= 0) arr.splice(idx, 1); else arr.push(item); p.checked[sec] = arr; render(); await persistRoutine(m);
+    }
+    function openAddSubsectionModal(chId, sec) {
+      openModal(t('addSubsection') + ' (' + sec.toUpperCase() + ')',
+        '<form id="f-sub" onsubmit="submitAddSubsection(event,\'' + escJs(chId) + '\',\'' + sec + '\')"><input id="new-sub-val" required placeholder="Item name..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/></form>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-sub" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('add') + '</button>');
+    }
+    async function submitAddSubsection(e, chId, sec) {
+      e.preventDefault(); const v = document.getElementById('new-sub-val').value.trim(); if (!v) return;
+      const m = state.currentUser.mobile, p = getChapterProg(m, chId);
+      p.customRemoved[sec] = (p.customRemoved[sec] || []).filter(x => x !== v);
+      if (!p.customAdded[sec].includes(v)) p.customAdded[sec].push(v);
+      closeModal(); render(); await persistRoutine(m);
+    }
+    async function removeSubsectionItem(chId, sec, item) {
+      const m = state.currentUser.mobile, p = getChapterProg(m, chId);
+      p.customAdded[sec] = (p.customAdded[sec] || []).filter(x => x !== item);
+      if (((state.meta.defaultSubsections || {})[sec] || []).includes(item) && !p.customRemoved[sec].includes(item)) p.customRemoved[sec].push(item);
+      p.checked[sec] = (p.checked[sec] || []).filter(x => x !== item);
+      render(); await persistRoutine(m);
+    }
+    function openExamModal(chId, chName) {
+      const p = getChapterProg(state.currentUser.mobile, chId), exs = p.exams || [], today = new Date().toISOString().split('T')[0];
+      const list = !exs.length ? '<p class="text-xs text-slate-500 text-center py-3">No exams recorded.</p>' : exs.map(ex => '<div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"><div><div class="font-bold text-xs">' + esc(ex.title) + ' (' + esc(ex.date) + ')</div><div class="text-xs text-emerald-600 font-semibold">' + ex.obtained + '/' + ex.total + (ex.note ? ' • ' + esc(ex.note) : '') + '</div></div><button onclick="deleteExamEntry(\'' + escJs(chId) + '\',\'' + escJs(ex.id) + '\')" class="text-rose-500 p-1.5"><i class="fa-solid fa-trash"></i></button></div>').join('');
+      openModal(t('exam') + ' — ' + chName,
+        '<div class="space-y-3"><div class="space-y-1.5 max-h-44 overflow-y-auto">' + list + '</div><form id="f-ex" onsubmit="submitExamEntry(event,\'' + escJs(chId) + '\',\'' + escJs(chName) + '\')" class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800"><input id="ex-t" required placeholder="Exam Title" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/><input id="ex-d" type="date" required value="' + today + '" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/><input id="ex-o" type="number" step="0.5" min="0" required placeholder="Obtained" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/><input id="ex-m" type="number" step="0.5" min="1" required placeholder="Total Marks" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/><input id="ex-n" placeholder="Note (optional)" class="col-span-2 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/></form></div>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('close') + '</button><button type="submit" form="f-ex" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">+ ' + t('addExam') + '</button>');
+    }
+    async function submitExamEntry(e, chId, chName) {
+      e.preventDefault(); const m = state.currentUser.mobile, p = getChapterProg(m, chId);
+      p.exams.push({ id: 'ex_' + Date.now(), title: document.getElementById('ex-t').value.trim(), date: document.getElementById('ex-d').value, obtained: parseFloat(document.getElementById('ex-o').value), total: parseFloat(document.getElementById('ex-m').value), note: document.getElementById('ex-n').value.trim() });
+      await persistRoutine(m); render(); openExamModal(chId, chName);
+    }
+    async function deleteExamEntry(chId, exId) {
+      const m = state.currentUser.mobile, p = getChapterProg(m, chId);
+      p.exams = p.exams.filter(x => x.id !== exId); await persistRoutine(m);
+      const ch = state.chapters.find(c => c.id === chId); render(); if (ch) openExamModal(chId, ch.name);
+    }
+    function openGoalModal(subId, subName) {
+      const ex = (getStudentRoutine(state.currentUser.mobile).subjectGoals || {})[subId] || '';
+      let lv = ''; if (ex) { const d = new Date(ex), pad = n => String(n).padStart(2, '0'); lv = d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+      openModal(t('setGoal') + ' — ' + subName,
+        '<form id="f-g" onsubmit="submitSubjectGoal(event,\'' + escJs(subId) + '\')" class="space-y-3"><p class="text-xs text-slate-500">Reminders trigger 3 days & 1 day before deadline.</p><input id="goal-dt" type="datetime-local" required value="' + lv + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"/></form>',
+        (ex ? '<button onclick="clearSubjectGoal(\'' + escJs(subId) + '\')" class="px-3 py-2 rounded-xl bg-rose-100 text-rose-700 text-xs font-bold mr-auto">' + t('delete') + '</button>' : '') + '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-g" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('saveChanges') + '</button>');
+    }
+    async function submitSubjectGoal(e, subId) {
+      e.preventDefault(); const v = document.getElementById('goal-dt').value; if (!v) return;
+      const m = state.currentUser.mobile, r = getStudentRoutine(m); r.subjectGoals = r.subjectGoals || {}; r.subjectGoals[subId] = new Date(v).toISOString();
+      closeModal(); render(); await persistRoutine(m); showToast('Goal saved!', 'success');
+    }
+    async function clearSubjectGoal(subId) { const m = state.currentUser.mobile; delete getStudentRoutine(m).subjectGoals[subId]; closeModal(); render(); await persistRoutine(m); }
+    async function excludeSubject(id) { const m = state.currentUser.mobile, r = getStudentRoutine(m); if (!r.excludedSubjects.includes(id)) r.excludedSubjects.push(id); render(); await persistRoutine(m); }
+    async function restoreSubject(id) { const m = state.currentUser.mobile, r = getStudentRoutine(m); r.excludedSubjects = r.excludedSubjects.filter(x => x !== id); render(); await persistRoutine(m); }
+    async function excludeChapter(id) { const m = state.currentUser.mobile, r = getStudentRoutine(m); if (!r.excludedChapters.includes(id)) r.excludedChapters.push(id); render(); await persistRoutine(m); }
+    async function restoreChapter(id) { const m = state.currentUser.mobile, r = getStudentRoutine(m); r.excludedChapters = r.excludedChapters.filter(x => x !== id); render(); await persistRoutine(m); }
+    function toggleHiddenDrawer() { state.showHiddenDrawer = !state.showHiddenDrawer; render(); }
+    async function markNotifRead(id) { const m = state.currentUser.mobile, r = getStudentRoutine(m); r.readNotifs = r.readNotifs || []; if (!r.readNotifs.includes(id)) r.readNotifs.push(id); render(); await persistRoutine(m); }
+    function openStudentCustomSubjectModal() {
+      openModal(t('addCustomSubject'), '<form id="f-cs" onsubmit="submitStudentCustomSubject(event)"><input id="cs-n" required placeholder="Subject Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/></form>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-cs" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('add') + '</button>');
+    }
+    async function submitStudentCustomSubject(e) {
+      e.preventDefault(); const n = document.getElementById('cs-n').value.trim(); if (!n) return;
+      const s = { id: 'sub_c_' + Date.now(), name: n, level: 'OTHERS', isCommon: false, division: '', customOwnerMobile: state.currentUser.mobile, order: state.subjects.length + 1 };
+      state.subjects.push(s); closeModal(); render(); await apiPost('saveSubject', { subject: s });
+    }
+    function openStudentCustomChapterModal(subId) {
+      openModal(t('addCustomChapter'), '<form id="f-cc" onsubmit="submitStudentCustomChapter(event,\'' + escJs(subId) + '\')" class="space-y-2"><input id="cc-num" type="number" min="1" value="1" required class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/><input id="cc-n" required placeholder="Chapter Title" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/></form>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-cc" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('add') + '</button>');
+    }
+    async function submitStudentCustomChapter(e, subId) {
+      e.preventDefault(); const c = { id: 'ch_c_' + Date.now(), subjectId: subId, number: parseInt(document.getElementById('cc-num').value, 10) || 1, name: document.getElementById('cc-n').value.trim(), difficulty: 'Medium', importance: 'High', boardStats: [] };
+      state.chapters.push(c); closeModal(); render(); await apiPost('saveChapter', { chapter: c });
+    }
+    async function handleStudentProfileUpdate(e) {
+      e.preventDefault(); const m = state.currentUser.mobile, stu = state.students[m]; if (!stu) return;
+      stu.name = document.getElementById('prof-name').value.trim() || stu.name;
+      const np = document.getElementById('prof-pass').value; if (np) stu.password = np;
+      state.currentUser = { role: 'student', ...stu }; savePrefs();
+      await apiPost('saveStudent', { student: stu, isSignup: false }); showToast('Profile updated!', 'success'); render();
+    }
+
+    function setAdminLevelFilter(l) { state.adminFilterLevel = l; state.adminSelectedSubjectId = null; render(); }
+    function selectAdminSubject(id) { state.adminSelectedSubjectId = id; render(); }
+    function openAdminSubjectModal(editId = '') {
+      const s = editId ? state.subjects.find(x => x.id === editId) : null;
+      openModal(s ? 'Edit Subject' : 'Add Subject',
+        '<form id="f-as" onsubmit="submitAdminSubject(event,\'' + escJs(editId) + '\')" class="space-y-3"><input id="as-n" required value="' + esc(s ? s.name : '') + '" placeholder="Subject Name" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/><div class="grid grid-cols-2 gap-2"><select id="as-l" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"><option value="HSC" ' + ((s ? s.level : state.adminFilterLevel) === 'HSC' ? 'selected' : '') + '>HSC</option><option value="SSC" ' + ((s ? s.level : state.adminFilterLevel) === 'SSC' ? 'selected' : '') + '>SSC</option></select><input id="as-o" type="number" min="1" value="' + (s ? s.order : state.subjects.length + 1) + '" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/></div><label class="flex items-center gap-2 text-sm font-semibold"><input id="as-c" type="checkbox" ' + (s && s.isCommon ? 'checked' : '') + ' onchange="document.getElementById(\'as-dw\').classList.toggle(\'hidden\', this.checked)"/>Common (All Divisions)</label><div id="as-dw" class="' + (s && s.isCommon ? 'hidden' : '') + '"><select id="as-d" class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800">' + ['Science', 'Business Studies', 'Humanities', 'Others'].map(d => '<option ' + (s && s.division === d ? 'selected' : '') + '>' + d + '</option>').join('') + '</select></div></form>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-as" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('saveChanges') + '</button>');
+    }
+    async function submitAdminSubject(e, editId) {
+      e.preventDefault(); const id = editId || ('sub_' + Date.now()), isC = document.getElementById('as-c').checked;
+      const obj = { id, name: document.getElementById('as-n').value.trim(), level: document.getElementById('as-l').value, isCommon: isC, division: isC ? '' : document.getElementById('as-d').value, customOwnerMobile: '', order: parseInt(document.getElementById('as-o').value, 10) || 1 };
+      const idx = state.subjects.findIndex(x => x.id === id); if (idx >= 0) state.subjects[idx] = obj; else state.subjects.push(obj);
+      state.adminSelectedSubjectId = id; closeModal(); render(); await apiPost('saveSubject', { subject: obj });
+    }
+    async function executeDeleteSubject(id) {
+      state.subjects = state.subjects.filter(x => x.id !== id); state.chapters = state.chapters.filter(x => x.subjectId !== id);
+      closeModal(); render(); await apiPost('deleteSubject', { id });
+    }
+    let tempBS = [];
+    function openAdminChapterModal(subId, editId = '') {
+      const c = editId ? state.chapters.find(x => x.id === editId) : null;
+      tempBS = c ? JSON.parse(JSON.stringify(c.boardStats || [])) : [{ year: 2024, mcq: 4, sq: 2, cq: 1 }];
+      openModal(c ? 'Edit Chapter' : 'Add Chapter',
+        '<form id="f-ac" onsubmit="submitAdminChapter(event,\'' + escJs(subId) + '\',\'' + escJs(editId) + '\')" class="space-y-3"><div class="grid grid-cols-4 gap-2"><input id="ac-num" type="number" min="1" required value="' + (c ? c.number : state.chapters.filter(x => x.subjectId === subId).length + 1) + '" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/><input id="ac-n" required value="' + esc(c ? c.name : '') + '" placeholder="Chapter Title" class="col-span-3 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"/></div><div class="grid grid-cols-2 gap-2"><select id="ac-df" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800">' + ['Easy', 'Medium', 'Hard'].map(d => '<option ' + (c && c.difficulty === d ? 'selected' : '') + '>' + d + '</option>').join('') + '</select><select id="ac-im" class="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800">' + ['Low', 'Medium', 'High', 'Very High'].map(i => '<option ' + (c && c.importance === i ? 'selected' : '') + '>' + i + '</option>').join('') + '</select></div><div class="space-y-2"><div class="flex justify-between items-center"><span class="text-xs font-bold uppercase text-slate-500">Board Stats (Year/MCQ/SQ/CQ)</span><button type="button" onclick="tempBS.push({year:2024,mcq:0,sq:0,cq:0});renderBS();" class="text-xs font-bold text-blue-600">+ Year</button></div><div id="bs-ed" class="space-y-1.5"></div></div></form>',
+        '<button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">' + t('cancel') + '</button><button type="submit" form="f-ac" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">' + t('saveChanges') + '</button>');
+      renderBS();
+    }
+    function renderBS() {
+      const b = document.getElementById('bs-ed'); if (!b) return;
+      b.innerHTML = tempBS.map((r, i) => '<div class="grid grid-cols-12 gap-1"><input type="number" value="' + r.year + '" onchange="tempBS[' + i + '].year=+this.value" class="col-span-3 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"/><input type="number" value="' + r.mcq + '" onchange="tempBS[' + i + '].mcq=+this.value" class="col-span-3 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"/><input type="number" value="' + r.sq + '" onchange="tempBS[' + i + '].sq=+this.value" class="col-span-2 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"/><input type="number" value="' + r.cq + '" onchange="tempBS[' + i + '].cq=+this.value" class="col-span-3 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"/><button type="button" onclick="tempBS.splice(' + i + ',1);renderBS();" class="col-span-1 text-rose-500">×</button></div>').join('');
+    }
+    async function submitAdminChapter(e, subId, editId) {
+      e.preventDefault(); const id = editId || ('ch_' + Date.now());
+      const obj = { id, subjectId: subId, number: +document.getElementById('ac-num').value || 1, name: document.getElementById('ac-n').value.trim(), difficulty: document.getElementById('ac-df').value, importance: document.getElementById('ac-im').value, boardStats: tempBS.filter(r => r.year > 1990) };
+      const idx = state.chapters.findIndex(x => x.id === id); if (idx >= 0) state.chapters[idx] = obj; else state.chapters.push(obj);
+      closeModal(); render(); await apiPost('saveChapter', { chapter: obj });
+    }
+    async function deleteAdminChapter(id) { state.chapters = state.chapters.filter(x => x.id !== id); render(); await apiPost('deleteChapter', { id }); }
+    async function addAdminDefaultSubsection(e, sec) {
+      e.preventDefault(); const inp = document.getElementById('adm-def-' + sec), v = inp.value.trim(); if (!v) return;
+      if (!state.meta.defaultSubsections[sec].includes(v)) { state.meta.defaultSubsections[sec].push(v); inp.value = ''; render(); await apiPost('saveMeta', { meta: state.meta }); }
+    }
+    async function removeAdminDefaultSubsection(sec, item) { state.meta.defaultSubsections[sec] = state.meta.defaultSubsections[sec].filter(x => x !== item); render(); await apiPost('saveMeta', { meta: state.meta }); }
+    async function saveAdminNotifTemplates(e) {
+      e.preventDefault(); state.meta.notificationTemplates = { threeDays: document.getElementById('tpl-3day').value.trim(), oneDay: document.getElementById('tpl-1day').value.trim() };
+      await apiPost('saveMeta', { meta: state.meta }); showToast('Templates saved!', 'success');
+    }
+    async function saveAdminProfile(e) {
+      e.preventDefault();
+      state.meta.adminProfile = { name: document.getElementById('ap-name').value.trim() || 'Admin', title: document.getElementById('ap-title').value.trim(), contact: document.getElementById('ap-contact').value.trim() };
+      const u = document.getElementById('ap-user').value.trim(), p = document.getElementById('ap-pass').value;
+      if (u) state.meta.adminUsername = u; if (p) state.meta.adminPassword = p;
+      state.currentUser = { role: 'admin', ...state.meta.adminProfile }; savePrefs();
+      await apiPost('saveMeta', { meta: state.meta }); showToast('Admin profile saved!', 'success'); render();
+    }
+    function getAdminPortalUrl() { const b = location.href.split('#')[0].split('?')[0]; return b.endsWith('index.html') ? b.replace('index.html', 'admin.html') : b + 'admin.html'; }
+    function copyAdminPortalLink() { copyText(getAdminPortalUrl(), 'Admin Login Link copied!'); }
+
+    function renderUtil() {
+      return '<div class="flex items-center gap-1.5">' + (APPS_SCRIPT_URL ? '<button onclick="syncNow()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-blue-600"><i class="fa-solid fa-arrows-rotate ' + (state.isSyncing ? 'fa-spin' : '') + '"></i></button>' : '') + '<button onclick="triggerInstallApp()" class="px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold"><i class="fa-solid fa-download"></i><span class="hidden sm:inline ml-1">' + t('installApp') + '</span></button><button onclick="toggleLang()" class="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">' + (state.lang === 'en' ? 'বাংলা' : 'EN') + '</button><button onclick="toggleTheme()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-amber-500"><i class="fa-solid ' + (state.theme === 'dark' ? 'fa-sun' : 'fa-moon') + '"></i></button></div>';
+    }
+
+    function renderAdminAuthView() {
+      return '<div class="min-h-screen flex flex-col bg-slate-950 text-white"><header class="p-4 flex justify-between items-center"><div class="flex items-center gap-2"><div class="w-10 h-10">' + APP_LOGO_IMG + '</div><div class="font-bold">' + t('appName') + ' • Admin</div></div>' + renderUtil() + '</header><main class="flex-1 flex items-center justify-center p-4"><div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-7 shadow-2xl"><h1 class="text-2xl font-extrabold text-center mb-1">' + t('adminLoginTitle') + '</h1><p class="text-xs text-slate-400 text-center mb-6">' + t('adminLoginDesc') + '</p><form onsubmit="handleAdminLogin(event)" class="space-y-4"><input id="adm-user" required placeholder="Admin ID (default: admin)" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-sm"/><input id="adm-pass" type="password" required placeholder="Password" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-sm"/><button type="submit" class="w-full py-3.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-sm">' + t('adminLoginTitle') + '</button></form><div class="mt-5 text-center"><a href="./index.html" class="text-xs text-slate-400 hover:text-white">← Student Login</a></div></div></main></div>';
+    }
+
+    function renderStudentAuthView() {
+      const isSu = state.authScreen === 'signup';
+      return '<div class="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950"><header class="p-4 sm:px-8 flex items-center justify-between max-w-6xl w-full mx-auto"><div class="flex items-center gap-2.5 cursor-pointer" onclick="handleLogoSecretTap()"><div class="w-10 h-10">' + APP_LOGO_IMG + '</div><div><div class="font-extrabold">' + t('appName') + '</div><div class="text-[11px] text-slate-500" id="sync-status-text">' + (state.apiConnected ? t('sheetsSynced') : t('localSaved')) + '</div></div></div>' + renderUtil() + '</header><main class="flex-1 flex items-center justify-center px-4 py-6"><div class="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl"><div class="text-center mb-5"><div class="w-16 h-16 mx-auto mb-3 cursor-pointer" onclick="handleLogoSecretTap()">' + APP_LOGO_IMG + '</div><h1 class="text-2xl font-extrabold">' + (isSu ? t('signup') : t('login')) + '</h1><p class="text-xs text-slate-500 mt-1">' + t('tagline') + '</p></div><div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-5"><button onclick="setAuthScreen(\'login\')" class="py-2 rounded-xl text-sm font-bold ' + (!isSu ? 'bg-white dark:bg-slate-900 text-blue-600 shadow' : 'text-slate-500') + '">' + t('login') + '</button><button onclick="setAuthScreen(\'signup\')" class="py-2 rounded-xl text-sm font-bold ' + (isSu ? 'bg-white dark:bg-slate-900 text-blue-600 shadow' : 'text-slate-500') + '">' + t('signup') + '</button></div>' + (!isSu ? '<form onsubmit="handleStudentLogin(event)" class="space-y-4"><input id="li-mobile" type="tel" required placeholder="' + t('mobilePlaceholder') + '" class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="li-password" type="password" required placeholder="' + t('passwordPlaceholder') + '" class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><button type="submit" class="w-full py-3.5 rounded-xl bg-blue-600 text-white font-bold text-sm">' + t('loginBtn') + '</button></form>' : '<form onsubmit="handleStudentSignup(event)" class="space-y-3"><input id="su-name" required placeholder="' + t('namePlaceholder') + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><div class="grid grid-cols-2 gap-2"><select id="su-level" required onchange="onSignupLevelChange()" class="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"><option value="">' + t('classLevel') + '</option><option value="SSC">SSC</option><option value="HSC">HSC</option><option value="OTHERS">OTHERS</option></select><div id="su-subclass-wrap" class="hidden"><select id="su-subclass" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"></select></div></div><div id="su-custom-wrap" class="hidden"><input id="su-custom" placeholder="' + t('customClassPlaceholder') + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div><div id="su-division-wrap" class="hidden"><select id="su-division" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"><option value="">' + t('division') + '</option><option value="Science">Science</option><option value="Business Studies">Business Studies</option><option value="Humanities">Humanities</option><option value="Others">Others</option></select></div><input id="su-mobile" type="tel" required placeholder="' + t('mobilePlaceholder') + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="su-password" type="password" required minlength="4" placeholder="' + t('passwordPlaceholder') + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><button type="submit" class="w-full py-3.5 rounded-xl bg-emerald-600 text-white font-bold text-sm">' + t('signupBtn') + '</button></form>') + '</div></main></div>';
+    }
+
+    function renderStudentShell() {
+      const stu = state.currentUser, alerts = getGoalNotifications(stu), unread = alerts.filter(a => !a.isRead).length;
+      const tabs = [
+        { id: 'summary', icon: 'fa-chart-pie', label: t('tabSummary') },
+        { id: 'syllabus', icon: 'fa-book-open', label: t('tabSyllabus') },
+        { id: 'routine', icon: 'fa-list-check', label: t('tabRoutine') },
+        { id: 'analytics', icon: 'fa-chart-column', label: t('tabAnalytics') },
+        { id: 'alerts', icon: 'fa-bell', label: t('tabAlerts'), badge: unread },
+        { id: 'profile', icon: 'fa-user-graduate', label: t('tabProfile') }
+      ];
+      let body = '';
+      if (state.studentTab === 'summary') body = renderStuSummary(stu, alerts);
+      else if (state.studentTab === 'syllabus') body = renderStuSyllabus(stu);
+      else if (state.studentTab === 'routine') body = renderStuRoutine(stu);
+      else if (state.studentTab === 'analytics') body = renderStuAnalytics(stu);
+      else if (state.studentTab === 'alerts') body = renderStuAlerts(alerts);
+      else body = renderStuProfile(stu);
+      return '<div class="min-h-screen flex flex-col lg:flex-row pb-20 lg:pb-0"><aside class="hidden lg:flex lg:flex-col lg:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen p-4 justify-between"><div><div class="flex items-center gap-2.5 mb-5"><div class="w-10 h-10">' + APP_LOGO_IMG + '</div><div class="font-extrabold">' + t('appName') + '</div></div><nav class="space-y-1">' + tabs.map(tb => '<button onclick="setStudentTab(\'' + tb.id + '\')" class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-semibold ' + (state.studentTab === tb.id ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800') + '"><span><i class="fa-solid ' + tb.icon + ' w-5 mr-2"></i>' + tb.label + '</span>' + (tb.badge ? '<span class="px-2 py-0.5 rounded-full text-[11px] bg-rose-500 text-white">' + tb.badge + '</span>' : '') + '</button>').join('') + '</nav></div><button onclick="handleLogout()" class="w-full py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 text-xs font-bold">' + t('logout') + '</button></aside><div class="flex-1 flex flex-col min-w-0"><header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between"><h2 class="font-extrabold text-base">' + tabs.find(x => x.id === state.studentTab).label + '</h2>' + renderUtil() + '</header><main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">' + body + '</main></div><nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200 dark:border-slate-800 grid grid-cols-6 py-1.5">' + tabs.map(tb => '<button onclick="setStudentTab(\'' + tb.id + '\')" class="relative flex flex-col items-center py-1 ' + (state.studentTab === tb.id ? 'text-blue-600' : 'text-slate-500') + '"><i class="fa-solid ' + tb.icon + '"></i><span class="text-[10px] font-semibold">' + tb.label + '</span>' + (tb.badge ? '<span class="absolute top-0 right-2 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] flex items-center justify-center">' + tb.badge + '</span>' : '') + '</button>').join('') + '</nav></div>';
+    }
+
+    function renderStuSummary(stu, alerts) {
+      const subs = getStudentSubjects(stu, false), ms = subs.map(s => calcSubjectMetrics(stu, s));
+      const pct = ms.length ? Math.round(ms.reduce((a, b) => a + b.percent, 0) / ms.length) : 0;
+      const totCh = ms.reduce((a, b) => a + b.chapterCount, 0), totEx = ms.reduce((a, b) => a + b.totalExams, 0);
+      return '<div class="space-y-5"><div class="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 text-white p-6 flex flex-col sm:flex-row items-center justify-between gap-4"><div><div class="text-xs text-blue-200 font-bold mb-1">' + t('overallProgress') + '</div><h1 class="text-2xl font-extrabold">Hello, ' + esc(stu.name) + '!</h1><p class="text-sm text-blue-100/80">' + pct + '% ' + t('completed') + ' • ' + (100 - pct) + '% ' + t('remaining') + '</p></div>' + renderDonut(pct, 118, 11, 'text-emerald-400') + '</div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3"><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">' + t('activeSubjects') + '</div><div class="text-2xl font-extrabold text-blue-600">' + subs.length + '</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">' + t('totalChapters') + '</div><div class="text-2xl font-extrabold text-indigo-600">' + totCh + '</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">' + t('completed') + '</div><div class="text-2xl font-extrabold text-emerald-600">' + pct + '%</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">' + t('examsTaken') + '</div><div class="text-2xl font-extrabold text-amber-500">' + totEx + '</div></div></div><div class="grid grid-cols-1 md:grid-cols-2 gap-4">' + ms.map(m => '<div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="flex justify-between mb-2"><h4 class="font-bold">' + esc(m.subject.name) + '</h4><span class="font-extrabold text-emerald-600">' + m.percent + '%</span></div><div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-2"><div class="h-full bg-gradient-to-r from-blue-500 to-emerald-500" style="width:' + m.percent + '%"></div></div><div class="flex justify-between text-xs text-slate-500"><span>' + m.chapterCount + ' Ch • ' + m.remaining + '% left</span><button onclick="openGoalModal(\'' + escJs(m.subject.id) + '\',\'' + escJs(m.subject.name) + '\')" class="text-blue-600 font-semibold">' + (m.goalIso ? (m.daysLeft <= 0 ? t('overdue') : m.daysLeft + 'd') : t('setGoal')) + '</button></div></div>').join('') + '</div></div>';
+    }
+
+    function renderStuSyllabus(stu) {
+      const subs = getStudentSubjects(stu, true);
+      return '<div class="space-y-4">' + (stu.level === 'OTHERS' ? '<button onclick="openStudentCustomSubjectModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ ' + t('addCustomSubject') + '</button>' : '') + subs.map(s => {
+        const chs = getSubjectChapters(stu, s.id, true);
+        return '<div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden"><div class="p-4 font-bold flex justify-between items-center bg-slate-50 dark:bg-slate-800/60"><span>' + esc(s.name) + '</span>' + (s.customOwnerMobile === stu.mobile ? '<button onclick="openStudentCustomChapterModal(\'' + escJs(s.id) + '\')" class="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs">+ Chapter</button>' : '<span class="text-xs text-slate-500">' + (s.isCommon ? t('common') : esc(s.division)) + '</span>') + '</div><div class="divide-y divide-slate-100 dark:divide-slate-800">' + chs.map(c => '<div class="p-4 space-y-2"><div class="flex flex-wrap justify-between gap-2"><span class="font-bold text-sm">Ch.' + c.number + ' ' + esc(c.name) + '</span><div class="flex gap-1.5">' + badgeDifficulty(c.difficulty) + badgeImportance(c.importance) + '</div></div>' + ((c.boardStats || []).length ? '<table class="w-full text-xs text-left border border-slate-200 dark:border-slate-800"><thead class="bg-slate-50 dark:bg-slate-800"><tr><th class="p-2">Year</th><th class="p-2">MCQ</th><th class="p-2">SQ</th><th class="p-2">CQ</th></tr></thead><tbody>' + c.boardStats.map(r => '<tr class="border-t border-slate-100 dark:border-slate-800"><td class="p-2 font-bold">' + r.year + '</td><td class="p-2">' + r.mcq + '</td><td class="p-2">' + r.sq + '</td><td class="p-2">' + r.cq + '</td></tr>').join('') + '</tbody></table>' : '') + '</div>').join('') + '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    function renderStuRoutine(stu) {
+      const subs = getStudentSubjects(stu, false), r = getStudentRoutine(stu.mobile);
+      const exS = state.subjects.filter(s => (r.excludedSubjects || []).includes(s.id));
+      const exC = state.chapters.filter(c => (r.excludedChapters || []).includes(c.id));
+      return '<div class="space-y-5"><div class="flex justify-between items-center"><h3 class="font-bold text-lg">' + t('tabRoutine') + '</h3>' + (exS.length + exC.length ? '<button onclick="toggleHiddenDrawer()" class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold">' + t('hiddenItems') + ' (' + (exS.length + exC.length) + ')</button>' : '') + '</div>' + (state.showHiddenDrawer && (exS.length + exC.length) ? '<div class="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 flex flex-wrap gap-2">' + exS.map(s => '<span class="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 text-xs">' + esc(s.name) + ' <button onclick="restoreSubject(\'' + escJs(s.id) + '\')" class="text-emerald-600 font-bold ml-1">' + t('restore') + '</button></span>').join('') + exC.map(c => '<span class="px-3 py-1 rounded-xl bg-white dark:bg-slate-900 text-xs">Ch.' + c.number + ' <button onclick="restoreChapter(\'' + escJs(c.id) + '\')" class="text-emerald-600 font-bold ml-1">' + t('restore') + '</button></span>').join('') + '</div>' : '') + subs.map(s => {
+        const m = calcSubjectMetrics(stu, s), chs = getSubjectChapters(stu, s.id, false);
+        return '<div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden"><div class="p-4 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap justify-between items-center gap-2"><div><h4 class="font-extrabold">' + esc(s.name) + ' <span class="text-emerald-600 text-sm">(' + m.percent + '%)</span></h4></div><div class="flex items-center gap-2"><button onclick="openGoalModal(\'' + escJs(s.id) + '\',\'' + escJs(s.name) + '\')" class="px-3 py-1.5 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-xs font-bold">' + (m.goalIso ? new Date(m.goalIso).toLocaleDateString() + ' (' + (m.daysLeft <= 0 ? t('overdue') : m.daysLeft + 'd') + ')' : t('setGoal')) + '</button><button onclick="excludeSubject(\'' + escJs(s.id) + '\')" class="p-2 text-slate-400 hover:text-rose-500"><i class="fa-solid fa-eye-slash text-xs"></i></button></div></div><div class="divide-y divide-slate-200 dark:divide-slate-800">' + chs.map(c => {
+          const p = getChapterProg(stu.mobile, c.id), cm = calcChapterMetrics(stu.mobile, c);
+          return '<div class="p-4 space-y-3"><div class="flex flex-wrap justify-between items-center gap-2"><div class="font-bold text-sm">Ch.' + c.number + ' ' + esc(c.name) + ' ' + badgeDifficulty(c.difficulty) + ' ' + badgeImportance(c.importance) + '</div><div class="flex items-center gap-2"><span class="text-xs font-extrabold">' + cm.percent + '%</span><button onclick="excludeChapter(\'' + escJs(c.id) + '\')" class="text-slate-400 hover:text-rose-500 text-xs"><i class="fa-solid fa-ban"></i></button></div></div><div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5"><div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5"><div class="text-[11px] font-bold text-blue-600 uppercase">' + t('basic') + '</div><button onclick="setBasicStatus(\'' + escJs(c.id) + '\',\'complete\')" class="w-full p-2 rounded-xl border text-xs font-bold text-left ' + (p.basic === 'complete' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">✓ ' + t('basicComplete') + '</button><button onclick="setBasicStatus(\'' + escJs(c.id) + '\',\'partial\')" class="w-full p-2 rounded-xl border text-xs font-bold text-left ' + (p.basic === 'partial' ? 'bg-amber-500 text-slate-950 border-amber-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700') + '">◐ ' + t('basicPartial') + '</button></div>' + ['mcq', 'sq', 'cq'].map(sec => {
+            const items = getEffectiveSubsections(stu.mobile, c.id, sec), chk = p.checked[sec] || [];
+            return '<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5"><div class="flex justify-between items-center"><span class="text-[11px] font-bold uppercase text-indigo-600">' + sec + '</span><button onclick="openAddSubsectionModal(\'' + escJs(c.id) + '\',\'' + sec + '\')" class="text-blue-600 font-bold text-xs">+</button></div>' + items.map(it => {
+              const ok = chk.includes(it);
+              return '<div class="flex items-center justify-between gap-1 bg-white dark:bg-slate-900 px-2 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-slate-700"><button onclick="toggleSubsectionCheck(\'' + escJs(c.id) + '\',\'' + sec + '\',\'' + escJs(it) + '\')" class="truncate flex-1 text-left ' + (ok ? 'line-through text-emerald-600' : '') + '">' + (ok ? '☑ ' : '☐ ') + esc(it) + '</button><button onclick="removeSubsectionItem(\'' + escJs(c.id) + '\',\'' + sec + '\',\'' + escJs(it) + '\')" class="text-slate-400 hover:text-rose-500">×</button></div>';
+            }).join('') + '</div>';
+          }).join('') + '<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 flex flex-col justify-between"><div><div class="text-[11px] font-bold uppercase text-amber-600 mb-1">' + t('exam') + '</div><div class="text-xs">' + t('examsTaken') + ': <strong>' + cm.examCount + '</strong></div></div><button onclick="openExamModal(\'' + escJs(c.id) + '\',\'' + escJs(c.name) + '\')" class="mt-2 py-2 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold">' + t('addExam') + '</button></div></div></div>';
+        }).join('') + '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    function renderStuAnalytics(stu) {
+      const ms = getStudentSubjects(stu, false).map(s => calcSubjectMetrics(stu, s));
+      return '<div class="space-y-5">' + ms.map(m => '<div class="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"><div class="flex flex-col sm:flex-row items-center gap-4">' + renderDonut(m.percent, 96, 9, 'text-emerald-500') + '<div><h4 class="font-extrabold text-lg">' + esc(m.subject.name) + '</h4><div class="text-xs text-slate-500 mt-1">' + t('completed') + ': ' + m.percent + '% • ' + t('remaining') + ': ' + m.remaining + '% • ' + (m.goalIso ? (m.daysLeft <= 0 ? t('overdue') : m.daysLeft + ' ' + t('daysLeft')) : t('noGoal')) + '</div></div></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3"><div class="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 text-xs"><div class="font-bold text-emerald-700 mb-1">' + t('whatDone') + ' (' + m.doneList.length + ')</div><ul class="max-h-36 overflow-y-auto space-y-0.5">' + (m.doneList.map(i => '<li>✓ ' + esc(i) + '</li>').join('') || '<li>—</li>') + '</ul></div><div class="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 text-xs"><div class="font-bold text-rose-700 mb-1">' + t('whatLeft') + ' (' + m.leftList.length + ')</div><ul class="max-h-36 overflow-y-auto space-y-0.5">' + (m.leftList.map(i => '<li>• ' + esc(i) + '</li>').join('') || '<li>All done!</li>') + '</ul></div></div></div>').join('') + '</div>';
+    }
+
+    function renderStuAlerts(alerts) {
+      return '<div class="space-y-3">' + (!alerts.length ? '<div class="p-8 text-center rounded-3xl bg-white dark:bg-slate-900 text-sm text-slate-500">' + t('noAlerts') + '</div>' : alerts.map(a => '<div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border ' + (a.type === '1day' ? 'border-rose-400' : 'border-amber-400') + ' flex justify-between items-center gap-3"><div><div class="font-bold text-sm">' + esc(a.title) + '</div><p class="text-xs text-slate-600 dark:text-slate-300 mt-1">' + esc(a.message) + '</p></div>' + (!a.isRead ? '<button onclick="markNotifRead(\'' + escJs(a.id) + '\')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Read</button>' : '') + '</div>').join('')) + '</div>';
+    }
+
+    function renderStuProfile(stu) {
+      return '<form onsubmit="handleStudentProfileUpdate(event)" class="max-w-lg mx-auto p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"><h3 class="font-extrabold text-lg">' + esc(stu.name) + ' (' + esc(stu.mobile) + ')</h3><input id="prof-name" required value="' + esc(stu.name) + '" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="prof-pass" type="password" placeholder="New Password (optional)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><div class="flex justify-between"><button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">' + t('saveChanges') + '</button><button type="button" onclick="handleLogout()" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-sm font-bold lg:hidden">' + t('logout') + '</button></div></form>';
+    }
+
+    function renderAdminShell() {
+      const tabs = [
+        { id: 'overview', icon: 'fa-gauge-high', label: t('adminOverview') },
+        { id: 'syllabus', icon: 'fa-book-atlas', label: t('adminSyllabus') },
+        { id: 'subsections', icon: 'fa-list-ul', label: t('adminSubsections') },
+        { id: 'notifs', icon: 'fa-bell', label: t('adminNotifs') },
+        { id: 'students', icon: 'fa-users', label: t('adminStudents') },
+        { id: 'profile', icon: 'fa-user-shield', label: t('adminProfile') }
+      ];
+      let body = '';
+      if (state.adminTab === 'overview') body = '<div class="space-y-4"><div class="grid grid-cols-2 lg:grid-cols-4 gap-3"><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Students</div><div class="text-2xl font-extrabold text-blue-600">' + Object.keys(state.students).length + '</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Subjects</div><div class="text-2xl font-extrabold text-emerald-600">' + state.subjects.length + '</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Chapters</div><div class="text-2xl font-extrabold text-indigo-600">' + state.chapters.length + '</div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500">Status</div><div class="text-sm font-bold text-amber-500 mt-1">' + (state.apiConnected ? t('sheetsSynced') : t('localSaved')) + '</div></div></div><div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2"><input readonly value="' + esc(getAdminPortalUrl()) + '" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-mono"/><button onclick="copyAdminPortalLink()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">' + t('copyAdminLink') + '</button></div></div>';
+      else if (state.adminTab === 'syllabus') {
+        const subs = state.subjects.filter(s => !s.customOwnerMobile && s.level === state.adminFilterLevel);
+        const sel = subs.find(s => s.id === state.adminSelectedSubjectId) || subs[0] || null;
+        const chs = sel ? state.chapters.filter(c => c.subjectId === sel.id).sort((a, b) => a.number - b.number) : [];
+        body = '<div class="space-y-4"><div class="flex justify-between"><div class="flex gap-1">' + ['HSC', 'SSC'].map(l => '<button onclick="setAdminLevelFilter(\'' + l + '\')" class="px-4 py-2 rounded-xl text-xs font-bold ' + (state.adminFilterLevel === l ? 'bg-blue-600 text-white' : 'bg-slate-200 dark:bg-slate-800') + '">' + l + '</button>').join('') + '</div><button onclick="openAdminSubjectModal()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Subject</button></div><div class="grid grid-cols-1 lg:grid-cols-12 gap-4"><div class="lg:col-span-4 space-y-2">' + subs.map(s => '<div onclick="selectAdminSubject(\'' + escJs(s.id) + '\')" class="p-3 rounded-2xl border cursor-pointer flex justify-between ' + (sel && sel.id === s.id ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800') + '"><div><div class="font-bold text-sm">' + esc(s.name) + '</div><div class="text-[11px] text-slate-500">' + (s.isCommon ? 'Common' : esc(s.division)) + '</div></div><div onclick="event.stopPropagation()" class="flex gap-1"><button onclick="openAdminSubjectModal(\'' + escJs(s.id) + '\')" class="p-1 text-blue-500"><i class="fa-solid fa-pen text-xs"></i></button><button onclick="executeDeleteSubject(\'' + escJs(s.id) + '\')" class="p-1 text-rose-500"><i class="fa-solid fa-trash text-xs"></i></button></div></div>').join('') + '</div><div class="lg:col-span-8">' + (sel ? '<div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden"><div class="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center"><h4 class="font-bold">' + esc(sel.name) + '</h4><button onclick="openAdminChapterModal(\'' + escJs(sel.id) + '\')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Chapter</button></div><div class="divide-y divide-slate-100 dark:divide-slate-800">' + chs.map(c => '<div class="p-3.5 flex justify-between items-center gap-2"><div><div class="font-bold text-sm">Ch.' + c.number + ' ' + esc(c.name) + ' ' + badgeDifficulty(c.difficulty) + ' ' + badgeImportance(c.importance) + '</div></div><div class="flex gap-2"><button onclick="openAdminChapterModal(\'' + escJs(sel.id) + '\',\'' + escJs(c.id) + '\')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">Edit</button><button onclick="deleteAdminChapter(\'' + escJs(c.id) + '\')" class="text-rose-500"><i class="fa-solid fa-trash text-xs"></i></button></div></div>').join('') + '</div></div>' : '') + '</div></div></div>';
+      } else if (state.adminTab === 'subsections') {
+        const defs = state.meta.defaultSubsections || DEFAULT_META.defaultSubsections;
+        body = '<div class="grid grid-cols-1 md:grid-cols-3 gap-4">' + ['mcq', 'sq', 'cq'].map(k => '<div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"><h4 class="font-bold uppercase text-blue-600 text-sm">' + k + ' Defaults</h4>' + (defs[k] || []).map(it => '<div class="flex justify-between p-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs"><span>' + esc(it) + '</span><button onclick="removeAdminDefaultSubsection(\'' + k + '\',\'' + escJs(it) + '\')" class="text-rose-500">×</button></div>').join('') + '<form onsubmit="addAdminDefaultSubsection(event,\'' + k + '\')" class="flex gap-1.5"><input id="adm-def-' + k + '" required placeholder="Add..." class="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"/><button class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold">Add</button></form></div>').join('') + '</div>';
+      } else if (state.adminTab === 'notifs') {
+        const tp = state.meta.notificationTemplates || DEFAULT_META.notificationTemplates;
+        body = '<form onsubmit="saveAdminNotifTemplates(event)" class="max-w-xl p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"><label class="block text-xs font-bold">3-Day Reminder</label><textarea id="tpl-3day" rows="3" class="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">' + esc(tp.threeDays) + '</textarea><label class="block text-xs font-bold">1-Day Reminder</label><textarea id="tpl-1day" rows="3" class="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">' + esc(tp.oneDay) + '</textarea><button class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">' + t('saveChanges') + '</button></form>';
+      } else if (state.adminTab === 'students') {
+        const list = Object.values(state.students);
+        body = '<div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto"><table class="w-full text-sm text-left"><thead class="bg-slate-50 dark:bg-slate-800 text-xs"><tr><th class="p-3">Name</th><th class="p-3">Mobile</th><th class="p-3">Class</th><th class="p-3">Division</th></tr></thead><tbody>' + (list.map(s => '<tr class="border-t border-slate-100 dark:border-slate-800"><td class="p-3 font-bold">' + esc(s.name) + '</td><td class="p-3 font-mono text-xs">' + esc(s.mobile) + '</td><td class="p-3">' + (s.level === 'OTHERS' ? esc(s.customClass) : s.level + ' ' + s.subClass) + '</td><td class="p-3">' + esc(s.division || '—') + '</td></tr>').join('') || '<tr><td colspan="4" class="p-6 text-center text-slate-400">No students yet.</td></tr>') + '</tbody></table></div>';
+      } else {
+        const pr = state.meta.adminProfile || DEFAULT_META.adminProfile;
+        body = '<form onsubmit="saveAdminProfile(event)" class="max-w-lg p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"><input id="ap-name" required value="' + esc(pr.name) + '" placeholder="Name" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="ap-title" value="' + esc(pr.title || '') + '" placeholder="Title" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="ap-contact" value="' + esc(pr.contact || '') + '" placeholder="Contact" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="ap-user" required value="' + esc(state.meta.adminUsername || 'admin') + '" placeholder="Admin ID" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><input id="ap-pass" type="password" placeholder="New Password (optional)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/><button class="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm">' + t('saveChanges') + '</button></form>';
+      }
+      return '<div class="min-h-screen flex flex-col lg:flex-row pb-20 lg:pb-0"><aside class="hidden lg:flex lg:flex-col lg:w-64 bg-slate-900 text-white p-4 justify-between"><div><div class="font-extrabold mb-5 text-amber-400">Admin Portal</div><nav class="space-y-1">' + tabs.map(tb => '<button onclick="setAdminTab(\'' + tb.id + '\')" class="w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold ' + (state.adminTab === tb.id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800') + '"><i class="fa-solid ' + tb.icon + ' w-5 mr-2"></i>' + tb.label + '</button>').join('') + '</nav></div><button onclick="handleLogout()" class="w-full py-2.5 rounded-xl bg-rose-500/20 text-rose-400 text-xs font-bold">' + t('logout') + '</button></aside><div class="flex-1 flex flex-col min-w-0"><header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex justify-between items-center"><h2 class="font-extrabold">' + tabs.find(x => x.id === state.adminTab).label + '</h2>' + renderUtil() + '</header><main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">' + body + '</main></div><nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900 text-slate-300 grid grid-cols-6 py-1.5">' + tabs.map(tb => '<button onclick="setAdminTab(\'' + tb.id + '\')" class="flex flex-col items-center py-1 ' + (state.adminTab === tb.id ? 'text-amber-400' : '') + '"><i class="fa-solid ' + tb.icon + '"></i><span class="text-[9px]">' + tb.label + '</span></button>').join('') + '</nav></div>';
+    }
+
+    function render() {
+      const root = document.getElementById('app'); if (!root) return;
+      if (!state.currentUser) root.innerHTML = state.isAdminRoute ? renderAdminAuthView() : renderStudentAuthView();
+      else if (state.currentUser.role === 'admin') root.innerHTML = renderAdminShell();
+      else root.innerHTML = renderStudentShell();
+    }
+
+    window.addEventListener('hashchange', () => { checkAdminRoute(); if (!state.currentUser) render(); });
+    window.addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'a' || e.key === 'A') && !state.currentUser) { location.hash = '#admin'; checkAdminRoute(); render(); } });
+
+    applyTheme(); checkAdminRoute(); loadFromAppsScript(true);
+  </script>
+</body>
+</html>
