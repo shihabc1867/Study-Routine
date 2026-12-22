@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
 <head>
@@ -9,7 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SyllabTrack" />
-  <!-- PWA Manifest & Cropped Transparent App Icons (for GitHub Pages hosting) -->
+
+  <!-- PWA Manifest & App Icons -->
   <link id="pwa-manifest-link" rel="manifest" href="./manifest.json" />
   <link id="pwa-icon-link" rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -78,7 +78,7 @@
     <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
       <div id="boot-logo" class="w-20 h-20 mb-4 drop-shadow-xl animate-pulse"></div>
       <h1 class="text-xl font-bold tracking-tight">SyllabTrack Pro</h1>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Loading syllabus & study workspace...</p>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Starting workspace...</p>
     </div>
   </div>
 
@@ -89,7 +89,7 @@
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycby4eCrNGFV596QxascEdryWja1ro8RtXWOMhpTMslZzTs8eq7tK0pciuY-xL99gpp5A/exec";
 
     // =========================================================================
-    // 1. CROPPED TRANSPARENT APP ICON SVG (White outer background removed)
+    // 1. CROPPED TRANSPARENT APP ICON SVG
     // =========================================================================
     const APP_LOGO_SVG = `
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
@@ -422,7 +422,7 @@
     ];
 
     // =========================================================================
-    // 4. STATE & STORAGE ENGINE (Google Apps Script API + LocalStorage Cache)
+    // 4. STATE & STORAGE ENGINE (Google Apps Script API + Instant Local Cache)
     // =========================================================================
     const LS_DB_KEY = 'syllabtrack_pro_db_v2';
     const LS_PREF_KEY = 'syllabtrack_pro_pref_v2';
@@ -494,17 +494,28 @@
       }
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+      if (typeof AbortController === 'undefined') return fetch(url, options);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function apiPost(action, payload) {
       saveLocalDb();
       if (!APPS_SCRIPT_URL) return { ok: true, localOnly: true };
       state.isSyncing = true;
       updateSyncBadge();
       try {
-        const res = await fetch(APPS_SCRIPT_URL, {
+        const res = await fetchWithTimeout(APPS_SCRIPT_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action, payload })
-        });
+        }, 12000);
         const data = await res.json();
         state.apiConnected = true;
         return data;
@@ -519,17 +530,15 @@
     }
 
     async function loadFromAppsScript(silent = false) {
-      loadLocalDb();
       if (!APPS_SCRIPT_URL) {
         state.apiConnected = false;
-        state.initialized = true;
-        render();
+        updateSyncBadge();
         return;
       }
       state.isSyncing = true;
-      if (state.initialized) updateSyncBadge();
+      updateSyncBadge();
       try {
-        const res = await fetch(`${APPS_SCRIPT_URL}?action=loadAll&t=${Date.now()}`);
+        const res = await fetchWithTimeout(`${APPS_SCRIPT_URL}?action=loadAll&t=${Date.now()}`, {}, 12000);
         const data = await res.json();
         if (data && data.ok) {
           state.apiConnected = true;
@@ -552,7 +561,7 @@
             savePrefs();
           }
           saveLocalDb();
-          if (!silent && state.initialized) showToast('Synced with Google Sheets!', 'success');
+          if (!silent) showToast('Synced with Google Sheets!', 'success');
         }
       } catch (err) {
         console.error('Apps Script loadAll failed:', err);
@@ -560,7 +569,6 @@
         if (!silent) showToast('Offline/Local cache active.', 'warn');
       } finally {
         state.isSyncing = false;
-        state.initialized = true;
         render();
       }
     }
@@ -742,17 +750,17 @@
         });
 
         const fill = (tpl) => (tpl || '')
-          .replaceAll('{subject}', sub.name)
-          .replaceAll('{date}', formattedDate)
-          .replaceAll('{progress}', String(m.percent))
-          .replaceAll('{remaining}', String(m.remaining));
+          .split('{subject}').join(sub.name)
+          .split('{date}').join(formattedDate)
+          .split('{progress}').join(String(m.percent))
+          .split('{remaining}').join(String(m.remaining));
 
         if (m.goalStatus === 'warn1' || m.goalStatus === 'overdue') {
           const id = `notif_1d_${sub.id}_${m.goalIso}`;
           alerts.push({
             id, type: '1day', subjectName: sub.name,
             title: m.goalStatus === 'overdue' ? `${sub.name} — ${t('overdue')}` : t('oneDayAlert'),
-            message: fill(state.meta.notificationTemplates?.oneDay || DEFAULT_META.notificationTemplates.oneDay),
+            message: fill((state.meta.notificationTemplates && state.meta.notificationTemplates.oneDay) || DEFAULT_META.notificationTemplates.oneDay),
             deadline: formattedDate, isRead: readSet.has(id)
           });
         } else if (m.goalStatus === 'warn3') {
@@ -760,7 +768,7 @@
           alerts.push({
             id, type: '3day', subjectName: sub.name,
             title: t('threeDayAlert'),
-            message: fill(state.meta.notificationTemplates?.threeDays || DEFAULT_META.notificationTemplates.threeDays),
+            message: fill((state.meta.notificationTemplates && state.meta.notificationTemplates.threeDays) || DEFAULT_META.notificationTemplates.threeDays),
             deadline: formattedDate, isRead: readSet.has(id)
           });
         }
@@ -769,17 +777,27 @@
     }
 
     // =========================================================================
-    // 6. HELPERS (Safe HTML/JS Attribute Escaping, Toasts, Modals, Charts)
+    // 6. HELPERS
     // =========================================================================
     function esc(str) {
-      return String(str ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+      return String(str === undefined || str === null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
     function escJs(str) {
-      return String(str ?? '').replaceAll('\\', '\\\\').replaceAll("'", "\\'").replaceAll('"', '&quot;').replaceAll('\n', ' ');
+      return String(str === undefined || str === null ? '' : str)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;')
+        .replace(/\n/g, ' ');
     }
 
     function showToast(message, type = 'info') {
       const container = document.getElementById('toast-container');
+      if (!container) return;
       const colors = { success: 'bg-emerald-600 text-white', error: 'bg-rose-600 text-white', warn: 'bg-amber-500 text-slate-950', info: 'bg-slate-900 dark:bg-blue-600 text-white' };
       const icons = { success: 'fa-circle-check', error: 'fa-circle-exclamation', warn: 'fa-triangle-exclamation', info: 'fa-circle-info' };
       const el = document.createElement('div');
@@ -880,7 +898,7 @@
     function setAuthScreen(mode) { state.authScreen = mode; render(); }
 
     function onSignupLevelChange() {
-      const level = document.getElementById('su-level')?.value || '';
+      const level = (document.getElementById('su-level') && document.getElementById('su-level').value) || '';
       const subWrap = document.getElementById('su-subclass-wrap');
       const subSel = document.getElementById('su-subclass');
       const customWrap = document.getElementById('su-custom-wrap');
@@ -1008,7 +1026,7 @@
         <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-sm font-semibold">${t('cancel')}</button>
         <button type="submit" form="add-subsec-form" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">${t('add')}</button>
       `);
-      setTimeout(() => document.getElementById('new-subsec-name')?.focus(), 50);
+      setTimeout(() => { const inp = document.getElementById('new-subsec-name'); if (inp) inp.focus(); }, 50);
     }
 
     async function submitAddSubsection(e, chapterId, sectionKey) {
@@ -1540,7 +1558,7 @@
                 <div class="font-extrabold text-base sm:text-lg tracking-tight">${t('appName')}</div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <span class="w-1.5 h-1.5 rounded-full ${state.apiConnected ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-                  <span id="sync-status-text">${state.apiConnected ? t('sheetsSynced') : t('localSaved')}</span>
+                  <span id="sync-status-text">${state.isSyncing ? t('syncing') : (state.apiConnected ? t('sheetsSynced') : t('localSaved'))}</span>
                 </div>
               </div>
             </div>
@@ -1647,6 +1665,7 @@
       else if (state.studentTab === 'alerts') body = renderStudentAlerts(stu, alerts);
       else body = renderStudentProfile(stu);
 
+      const activeTabObj = tabs.find(x => x.id === state.studentTab) || tabs[0];
       const classLabel = stu.level === 'OTHERS' ? stu.customClass : `${stu.level} (Class ${stu.subClass}) • ${stu.division}`;
 
       return `
@@ -1674,7 +1693,7 @@
                 <div class="font-bold truncate">${esc(stu.name)}</div>
                 <div class="text-slate-500 flex items-center gap-1.5 mt-0.5">
                   <span class="w-1.5 h-1.5 rounded-full ${state.apiConnected ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-                  <span id="sync-status-text">${state.apiConnected ? t('sheetsSynced') : t('localSaved')}</span>
+                  <span id="sync-status-text">${state.isSyncing ? t('syncing') : (state.apiConnected ? t('sheetsSynced') : t('localSaved'))}</span>
                 </div>
               </div>
               <button onclick="handleLogout()" class="w-full py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-bold"><i class="fa-solid fa-right-from-bracket mr-1.5"></i>${t('logout')}</button>
@@ -1686,7 +1705,7 @@
               <div class="flex items-center gap-2 min-w-0">
                 <div class="w-8 h-8 sm:w-9 sm:h-9 lg:hidden shrink-0">${APP_LOGO_SVG}</div>
                 <div class="min-w-0">
-                  <h2 class="font-extrabold text-sm sm:text-lg truncate">${tabs.find(x => x.id === state.studentTab)?.label}</h2>
+                  <h2 class="font-extrabold text-sm sm:text-lg truncate">${activeTabObj.label}</h2>
                   <p class="text-[10px] sm:text-[11px] text-slate-500 truncate lg:hidden">${esc(classLabel)}</p>
                 </div>
               </div>
@@ -1717,4 +1736,559 @@
       const urgentAlerts = alerts.filter(a => !a.isRead);
 
       return `
-        <div class=
+        <div class="space-y-6">
+          ${urgentAlerts.length ? `
+            <div class="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0"><i class="fa-solid fa-bell"></i></div>
+                <div><div class="font-bold text-sm">${esc(urgentAlerts[0].title)}</div><p class="text-xs text-slate-700 dark:text-slate-300 mt-0.5">${esc(urgentAlerts[0].message)}</p></div>
+              </div>
+              <button onclick="setStudentTab('alerts')" class="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold shrink-0">Alerts (${urgentAlerts.length})</button>
+            </div>
+          ` : ''}
+
+          <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 text-white p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-6">
+              <div class="text-center sm:text-left">
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-semibold text-blue-200 mb-3"><i class="fa-solid fa-sparkles"></i> ${t('overallProgress')}</div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold">Hello, ${esc(stu.name)}!</h1>
+                <p class="text-sm text-blue-100/80 mt-1">${overallPct}% ${t('completed')} • ${100 - overallPct}% ${t('remaining')}</p>
+                <div class="flex flex-wrap justify-center sm:justify-start gap-2 mt-4">
+                  <button onclick="setStudentTab('routine')" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs"><i class="fa-solid fa-play mr-1.5"></i>${t('tabRoutine')}</button>
+                  <button onclick="setStudentTab('analytics')" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs"><i class="fa-solid fa-chart-simple mr-1.5"></i>${t('tabAnalytics')}</button>
+                </div>
+              </div>
+              <div class="bg-white/10 backdrop-blur-md p-4 rounded-3xl border border-white/15">${renderDonut(overallPct, 128, 12, 'text-emerald-400')}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs font-semibold text-slate-500">${t('activeSubjects')}</div><div class="text-2xl font-extrabold mt-1 text-blue-600">${subjects.length}</div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs font-semibold text-slate-500">${t('totalChapters')}</div><div class="text-2xl font-extrabold mt-1 text-indigo-600">${totalChapters}</div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs font-semibold text-slate-500">${t('completed')} / ${t('remaining')}</div><div class="text-2xl font-extrabold mt-1 text-emerald-600">${overallPct}% <span class="text-sm text-slate-400">/ ${100 - overallPct}%</span></div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs font-semibold text-slate-500">${t('examsTaken')}</div><div class="text-2xl font-extrabold mt-1 text-amber-500">${totalExams}</div></div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-base">Subjects Overview</h3>
+              ${stu.level === 'OTHERS' ? `<button onclick="openStudentCustomSubjectModal()" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold">+ ${t('addCustomSubject')}</button>` : ''}
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${metrics.map(m => `
+                <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <div class="flex items-start justify-between gap-2 mb-2">
+                    <div>
+                      <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-md ${m.subject.isCommon ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'} mb-1">${m.subject.isCommon ? t('common') : esc(m.subject.division || stu.customClass || 'Custom')}</span>
+                      <h4 class="font-bold text-sm sm:text-base">${esc(m.subject.name)}</h4>
+                    </div>
+                    <span class="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">${m.percent}%</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3"><div class="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all" style="width:${m.percent}%"></div></div>
+                  <div class="flex items-center justify-between text-xs text-slate-500">
+                    <span>${m.chapterCount} Chapters • ${m.remaining}% left</span>
+                    <button onclick="openGoalModal('${escJs(m.subject.id)}', '${escJs(m.subject.name)}')" class="font-semibold text-blue-600 dark:text-blue-400">
+                      <i class="fa-regular fa-calendar-check mr-1"></i>${m.goalIso ? (m.daysLeft <= 0 ? t('overdue') : `${m.daysLeft} ${t('daysLeft')}`) : t('setGoal')}
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentSyllabus(stu) {
+      const subjects = getStudentSubjects(stu, true);
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div><h3 class="font-bold text-lg">Syllabus & Board Question History</h3><p class="text-xs text-slate-500">Difficulty, importance, and year-wise MCQ, SQ & CQ statistics.</p></div>
+            ${stu.level === 'OTHERS' ? `<button onclick="openStudentCustomSubjectModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ ${t('addCustomSubject')}</button>` : ''}
+          </div>
+          ${subjects.map(sub => {
+            const chapters = getSubjectChapters(stu, sub.id, true);
+            const isOpen = state.expandedSubjectIds['syl_' + sub.id] !== false;
+            return `
+              <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+                <div onclick="toggleExpandSubject('syl_${escJs(sub.id)}')" class="p-4 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                  <div>
+                    <div class="flex items-center gap-2"><h4 class="font-bold text-base">${esc(sub.name)}</h4><span class="text-[10px] font-bold px-2 py-0.5 rounded-md ${sub.isCommon ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}">${sub.isCommon ? t('common') : esc(sub.division || 'Custom')}</span></div>
+                    <p class="text-xs text-slate-500 mt-0.5">${chapters.length} Chapters</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    ${sub.customOwnerMobile === stu.mobile ? `<button onclick="event.stopPropagation(); openStudentCustomChapterModal('${escJs(sub.id)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 text-xs font-semibold">+ Chapter</button>` : ''}
+                    <i class="fa-solid fa-chevron-down text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}"></i>
+                  </div>
+                </div>
+                ${isOpen ? `<div class="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                  ${chapters.map(ch => `
+                    <div class="p-4 space-y-3">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-sm"><span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs mr-2">${ch.number}</span>${esc(ch.name)}</div>
+                        <div class="flex items-center gap-1.5">${badgeDifficulty(ch.difficulty)}${badgeImportance(ch.importance)}</div>
+                      </div>
+                      ${(ch.boardStats || []).length ? `
+                        <div class="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                          <table class="w-full text-xs text-left">
+                            <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-500 uppercase text-[10px]"><tr><th class="px-3 py-2">${t('year')}</th><th class="px-3 py-2">MCQ</th><th class="px-3 py-2">SQ</th><th class="px-3 py-2">CQ</th></tr></thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">${ch.boardStats.map(r => `<tr><td class="px-3 py-2 font-bold">${r.year}</td><td class="px-3 py-2 text-blue-600 font-semibold">${r.mcq}</td><td class="px-3 py-2 text-teal-600 font-semibold">${r.sq}</td><td class="px-3 py-2 text-amber-600 font-semibold">${r.cq}</td></tr>`).join('')}</tbody>
+                          </table>
+                        </div>
+                      ` : `<p class="text-[11px] text-slate-400 italic">No board history entered yet.</p>`}
+                    </div>
+                  `).join('')}
+                </div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderStudentRoutine(stu) {
+      const activeSubjects = getStudentSubjects(stu, false);
+      const routine = getStudentRoutine(stu.mobile);
+      const exSubs = state.subjects.filter(s => (routine.excludedSubjects || []).includes(s.id));
+      const exChs = state.chapters.filter(c => (routine.excludedChapters || []).includes(c.id));
+      const hiddenCount = exSubs.length + exChs.length;
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 class="font-bold text-lg">Study Routine & Progress Chart</h3><p class="text-xs text-slate-500">Track Basic, MCQ, SQ, CQ & Exams chapter-by-chapter and set subject deadlines.</p></div>
+            <div class="flex items-center gap-2">
+              ${hiddenCount ? `<button onclick="toggleHiddenDrawer()" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold"><i class="fa-solid fa-eye-slash mr-1"></i>${t('hiddenItems')} (${hiddenCount})</button>` : ''}
+              ${stu.level === 'OTHERS' ? `<button onclick="openStudentCustomSubjectModal()" class="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">+ ${t('addCustomSubject')}</button>` : ''}
+            </div>
+          </div>
+
+          ${state.showHiddenDrawer && hiddenCount ? `
+            <div class="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2">
+              <div class="flex justify-between text-xs font-bold text-amber-800 dark:text-amber-300"><span>Excluded Items</span><button onclick="toggleHiddenDrawer()"><i class="fa-solid fa-xmark"></i></button></div>
+              <div class="flex flex-wrap gap-2">
+                ${exSubs.map(s => `<span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold">${esc(s.name)} <button onclick="restoreSubject('${escJs(s.id)}')" class="text-emerald-600 font-bold">${t('restore')}</button></span>`).join('')}
+                ${exChs.map(c => `<span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold">Ch.${c.number} ${esc(c.name)} <button onclick="restoreChapter('${escJs(c.id)}')" class="text-emerald-600 font-bold">${t('restore')}</button></span>`).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${activeSubjects.map(sub => {
+            const m = calcSubjectMetrics(stu, sub);
+            const chapters = getSubjectChapters(stu, sub.id, false);
+            const isSubOpen = state.expandedSubjectIds['rt_' + sub.id] !== false;
+            const goalBadge = m.goalIso
+              ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${m.goalStatus === 'overdue' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' : (m.goalStatus === 'warn1' || m.goalStatus === 'warn3') ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'}"><i class="fa-regular fa-clock"></i>${new Date(m.goalIso).toLocaleDateString()} (${m.daysLeft <= 0 ? t('overdue') : `${m.daysLeft}d`})</span>`
+              : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500"><i class="fa-regular fa-calendar-plus"></i>${t('setGoal')}</span>`;
+
+            return `
+              <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                <div class="p-4 sm:p-5 bg-slate-50/70 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-3">
+                  <div class="cursor-pointer flex-1 min-w-[200px]" onclick="toggleExpandSubject('rt_${escJs(sub.id)}')">
+                    <div class="flex items-center gap-2 flex-wrap"><h4 class="font-extrabold text-base sm:text-lg">${esc(sub.name)}</h4><span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${sub.isCommon ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'}">${sub.isCommon ? t('common') : esc(sub.division || 'Custom')}</span></div>
+                    <div class="flex items-center gap-3 mt-2"><div class="flex-1 max-w-xs h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-blue-500 to-emerald-500" style="width:${m.percent}%"></div></div><span class="text-xs font-extrabold text-emerald-600">${m.percent}%</span></div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="openGoalModal('${escJs(sub.id)}', '${escJs(sub.name)}')">${goalBadge}</button>
+                    <button onclick="excludeSubject('${escJs(sub.id)}')" title="${t('hideSubject')}" class="p-2 rounded-xl text-slate-400 hover:text-rose-500"><i class="fa-solid fa-eye-slash text-xs"></i></button>
+                    <button onclick="toggleExpandSubject('rt_${escJs(sub.id)}')" class="p-2 rounded-xl text-slate-400"><i class="fa-solid fa-chevron-down transition-transform ${isSubOpen ? 'rotate-180' : ''}"></i></button>
+                  </div>
+                </div>
+
+                ${isSubOpen ? `<div class="divide-y divide-slate-200 dark:divide-slate-800">
+                  ${chapters.map(ch => {
+                    const p = getChapterProg(stu.mobile, ch.id);
+                    const cm = calcChapterMetrics(stu.mobile, ch);
+                    return `
+                      <div class="p-4 sm:p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <span class="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-extrabold">Ch. ${ch.number}</span>
+                            <span class="font-bold text-sm sm:text-base">${esc(ch.name)}</span>
+                            ${badgeDifficulty(ch.difficulty)}${badgeImportance(ch.importance)}
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold ${cm.percent === 100 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 dark:bg-slate-800'}">${cm.percent}%</span>
+                            <button onclick="excludeChapter('${escJs(ch.id)}')" title="${t('hideChapter')}" class="p-1.5 text-slate-400 hover:text-rose-500"><i class="fa-solid fa-ban text-xs"></i></button>
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+                          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                            <div class="text-[11px] font-extrabold uppercase text-blue-600 dark:text-blue-400 mb-2.5"><i class="fa-solid fa-book-reader mr-1"></i>${t('basic')}</div>
+                            <div class="space-y-2">
+                              <button onclick="setBasicStatus('${escJs(ch.id)}', 'complete')" class="w-full flex items-center gap-2 p-2 rounded-xl border text-left transition ${p.basic === 'complete' ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-400 text-emerald-700 dark:text-emerald-300' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'}">
+                                <span class="w-5 h-5 rounded-md flex items-center justify-center border ${p.basic === 'complete' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600'}">${p.basic === 'complete' ? '<i class="fa-solid fa-check text-[10px]"></i>' : ''}</span>
+                                <span class="text-xs font-bold">${t('basicComplete')}</span>
+                              </button>
+                              <button onclick="setBasicStatus('${escJs(ch.id)}', 'partial')" class="w-full flex items-center gap-2 p-2 rounded-xl border text-left transition ${p.basic === 'partial' ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 text-amber-700 dark:text-amber-300' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'}">
+                                <span class="w-5 h-5 rounded-md flex items-center justify-center border ${p.basic === 'partial' ? 'bg-amber-500 border-amber-500 text-slate-950' : 'border-slate-300 dark:border-slate-600'}">${p.basic === 'partial' ? '<i class="fa-solid fa-check text-[10px]"></i>' : ''}</span>
+                                <span class="text-xs font-bold">${t('basicPartial')}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          ${['mcq', 'sq', 'cq'].map(secKey => {
+                            const items = getEffectiveSubsections(stu.mobile, ch.id, secKey);
+                            const checked = p.checked[secKey] || [];
+                            const colors = { mcq: 'text-teal-600 dark:text-teal-400', sq: 'text-indigo-600 dark:text-indigo-400', cq: 'text-purple-600 dark:text-purple-400' };
+                            return `
+                              <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                                <div class="flex items-center justify-between mb-2">
+                                  <span class="text-[11px] font-extrabold uppercase ${colors[secKey]}">${secKey.toUpperCase()}</span>
+                                  <button onclick="openAddSubsectionModal('${escJs(ch.id)}', '${secKey}')" class="w-6 h-6 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-blue-600 flex items-center justify-center text-xs"><i class="fa-solid fa-plus"></i></button>
+                                </div>
+                                <div class="space-y-1.5">
+                                  ${items.length === 0 ? `<div class="text-[11px] text-slate-400 italic">No items. Tap +</div>` : items.map(item => {
+                                    const isDone = checked.includes(item);
+                                    return `
+                                      <div class="flex items-center justify-between gap-1.5 bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded-xl border ${isDone ? 'border-emerald-400/70' : 'border-slate-200 dark:border-slate-700'}">
+                                        <button onclick="toggleSubsectionCheck('${escJs(ch.id)}', '${secKey}', '${escJs(item)}')" class="flex items-center gap-2 text-left flex-1 min-w-0">
+                                          <span class="w-4 h-4 rounded flex items-center justify-center shrink-0 border ${isDone ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600'}">${isDone ? '<i class="fa-solid fa-check text-[9px]"></i>' : ''}</span>
+                                          <span class="text-xs truncate ${isDone ? 'line-through text-slate-400' : 'font-medium'}">${esc(item)}</span>
+                                        </button>
+                                        <button onclick="removeSubsectionItem('${escJs(ch.id)}', '${secKey}', '${escJs(item)}')" class="text-slate-300 hover:text-rose-500 text-[11px]"><i class="fa-solid fa-xmark"></i></button>
+                                      </div>
+                                    `;
+                                  }).join('')}
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+
+                          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex flex-col justify-between">
+                            <div>
+                              <div class="text-[11px] font-extrabold uppercase text-amber-600 dark:text-amber-400 mb-2"><i class="fa-solid fa-file-signature mr-1"></i>${t('exam')}</div>
+                              <div class="text-xs text-slate-600 dark:text-slate-300 space-y-1 mb-3">
+                                <div>${t('examsTaken')}: <strong class="text-sm text-slate-900 dark:text-white">${cm.examCount}</strong></div>
+                                ${cm.exams.length ? `<div class="text-[11px] text-emerald-600 font-semibold">Latest: ${cm.exams[cm.exams.length-1].obtained}/${cm.exams[cm.exams.length-1].total}</div>` : `<div class="text-[11px] text-slate-400">No exams yet</div>`}
+                              </div>
+                            </div>
+                            <button onclick="openExamModal('${escJs(ch.id)}', '${escJs(ch.name)}')" class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-400/40 text-xs font-bold">${t('addExam')} / Marks</button>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderStudentAnalytics(stu) {
+      const metrics = getStudentSubjects(stu, false).map(s => calcSubjectMetrics(stu, s));
+      return `
+        <div class="space-y-6">
+          <div><h3 class="font-bold text-lg">Subject Progress Charts & Breakdown</h3><p class="text-xs text-slate-500">Completion %, remaining %, done/left items, and days left for every subject.</p></div>
+          ${metrics.length ? `
+            <div class="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+              ${metrics.map(m => `
+                <div class="space-y-1">
+                  <div class="flex justify-between text-xs font-bold"><span class="truncate pr-2">${esc(m.subject.name)}</span><span><span class="text-emerald-600">${m.percent}%</span> / <span class="text-slate-400">${m.remaining}% left</span></span></div>
+                  <div class="w-full h-3.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-gradient-to-r from-blue-600 to-emerald-500" style="width:${m.percent}%"></div></div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          <div class="grid grid-cols-1 gap-5">
+            ${metrics.map(m => `
+              <div class="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div class="flex flex-col sm:flex-row items-center gap-5 pb-4 border-b border-slate-100 dark:border-slate-800">
+                  <div>${renderDonut(m.percent, 100, 10, m.percent >= 80 ? 'text-emerald-500' : m.percent >= 40 ? 'text-blue-500' : 'text-amber-500')}</div>
+                  <div class="flex-1 text-center sm:text-left">
+                    <h4 class="font-extrabold text-lg">${esc(m.subject.name)}</h4>
+                    <div class="flex flex-wrap justify-center sm:justify-start gap-2 mt-2 text-xs">
+                      <span class="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold">${t('completed')}: ${m.percent}%</span>
+                      <span class="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-bold">${t('remaining')}: ${m.remaining}%</span>
+                      <span class="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold">${m.goalIso ? (m.daysLeft <= 0 ? t('overdue') : `${m.daysLeft} ${t('daysLeft')}`) : t('noGoal')}</span>
+                      ${m.avgExamScore !== null ? `<span class="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-bold">${t('avgMarks')}: ${m.avgExamScore}%</span>` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
+                  <div class="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/50">
+                    <div class="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 uppercase mb-2">${t('whatDone')} (${m.doneList.length})</div>
+                    <ul class="space-y-1 max-h-40 overflow-y-auto text-xs">${m.doneList.length ? m.doneList.map(i => `<li>✓ ${esc(i)}</li>`).join('') : '<li class="text-slate-400">None yet.</li>'}</ul>
+                  </div>
+                  <div class="p-3.5 rounded-2xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-900/50">
+                    <div class="text-xs font-extrabold text-rose-700 dark:text-rose-400 uppercase mb-2">${t('whatLeft')} (${m.leftList.length})</div>
+                    <ul class="space-y-1 max-h-40 overflow-y-auto text-xs">${m.leftList.length ? m.leftList.map(i => `<li>• ${esc(i)}</li>`).join('') : '<li class="text-emerald-600 font-semibold">All done!</li>'}</ul>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudentAlerts(stu, alerts) {
+      return `
+        <div class="space-y-4">
+          <div><h3 class="font-bold text-lg">Goal Deadline Alerts</h3><p class="text-xs text-slate-500">Automatic reminders 3 days and 1 day before every goal deadline.</p></div>
+          ${alerts.length === 0 ? `
+            <div class="p-10 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center text-2xl mb-3"><i class="fa-solid fa-bell-slash"></i></div>
+              <p class="text-sm font-semibold">${t('noAlerts')}</p>
+            </div>
+          ` : alerts.map(al => `
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border ${al.type === '1day' ? 'border-rose-400/70' : 'border-amber-400/70'} flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${al.isRead ? 'opacity-70' : ''}">
+              <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center ${al.type === '1day' ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-700'}"><i class="fa-solid ${al.type === '1day' ? 'fa-fire' : 'fa-clock'}"></i></div>
+                <div>
+                  <div class="font-bold text-sm">${esc(al.title)}</div>
+                  <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">${esc(al.message)}</p>
+                  <div class="text-[11px] text-slate-400 mt-1">Deadline: ${esc(al.deadline)}</div>
+                </div>
+              </div>
+              ${!al.isRead ? `<button onclick="markNotifRead('${escJs(al.id)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold shrink-0">Mark Read</button>` : `<span class="text-xs text-emerald-500 font-semibold">Read</span>`}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderStudentProfile(stu) {
+      return `
+        <div class="max-w-xl mx-auto p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center gap-4 mb-6">
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center text-2xl font-extrabold">${esc((stu.name || 'S')[0].toUpperCase())}</div>
+            <div><h3 class="text-xl font-extrabold">${esc(stu.name)}</h3><p class="text-xs text-slate-500">${esc(stu.mobile)} • ${stu.level === 'OTHERS' ? esc(stu.customClass) : `${stu.level} Class ${stu.subClass} (${stu.division})`}</p></div>
+          </div>
+          <form onsubmit="handleStudentProfileUpdate(event)" class="space-y-4">
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">${t('fullName')}</label><input id="prof-name" type="text" required value="${esc(stu.name)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">New Password (optional)</label><input id="prof-pass" type="password" placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+            <div class="flex items-center justify-between pt-2">
+              <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">${t('saveChanges')}</button>
+              <button type="button" onclick="handleLogout()" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-sm font-bold"><i class="fa-solid fa-right-from-bracket mr-1.5"></i>${t('logout')}</button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    // ADMIN SHELL & VIEWS
+    function renderAdminShell() {
+      const tabs = [
+        { id: 'overview', icon: 'fa-gauge-high', label: t('adminOverview') },
+        { id: 'syllabus', icon: 'fa-book-atlas', label: t('adminSyllabus') },
+        { id: 'subsections', icon: 'fa-list-ul', label: t('adminSubsections') },
+        { id: 'notifs', icon: 'fa-bell', label: t('adminNotifs') },
+        { id: 'students', icon: 'fa-users', label: t('adminStudents') },
+        { id: 'profile', icon: 'fa-user-shield', label: t('adminProfile') }
+      ];
+      let body = '';
+      if (state.adminTab === 'overview') body = renderAdminOverview();
+      else if (state.adminTab === 'syllabus') body = renderAdminSyllabusMgr();
+      else if (state.adminTab === 'subsections') body = renderAdminSubsectionsMgr();
+      else if (state.adminTab === 'notifs') body = renderAdminNotifsMgr();
+      else if (state.adminTab === 'students') body = renderAdminStudentsList();
+      else body = renderAdminProfileMgr();
+
+      const activeTabObj = tabs.find(x => x.id === state.adminTab) || tabs[0];
+      const adminName = (state.meta.adminProfile && state.meta.adminProfile.name) || 'Admin';
+
+      return `
+        <div class="min-h-screen flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950 pb-20 lg:pb-0">
+          <aside class="hidden lg:flex lg:flex-col lg:w-64 bg-slate-900 text-white border-r border-slate-800 sticky top-0 h-screen p-4 justify-between">
+            <div>
+              <div class="flex items-center gap-3 px-2 py-2 mb-6"><div class="w-10 h-10 shrink-0">${APP_LOGO_SVG}</div><div><div class="font-extrabold text-sm">Admin Portal</div><div class="text-[11px] text-amber-400">${esc(adminName)}</div></div></div>
+              <nav class="space-y-1">${tabs.map(tb => `<button onclick="setAdminTab('${tb.id}')" class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition ${state.adminTab === tb.id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}"><i class="fa-solid ${tb.icon} w-5 text-center"></i>${tb.label}</button>`).join('')}</nav>
+            </div>
+            <div class="space-y-2 pt-4 border-t border-slate-800">
+              <button onclick="copyAdminPortalLink()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 text-xs font-bold text-amber-300"><i class="fa-solid fa-link mr-1"></i>${t('copyAdminLink')}</button>
+              <button onclick="handleLogout()" class="w-full py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-bold transition"><i class="fa-solid fa-right-from-bracket mr-1"></i>${t('logout')}</button>
+            </div>
+          </aside>
+          <div class="flex-1 flex flex-col min-w-0">
+            <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0"><span class="px-2 py-1 rounded-lg bg-amber-500 text-slate-950 text-[10px] font-extrabold uppercase shrink-0">Admin</span><h2 class="font-extrabold text-sm sm:text-lg truncate">${activeTabObj.label}</h2></div>
+              ${renderUtilityControls(true)}
+            </header>
+            <main class="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto animate-fade-up">${body}</main>
+          </div>
+          <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900 text-slate-300 border-t border-slate-800 grid grid-cols-6 px-1 py-1.5">
+            ${tabs.map(tb => `<button onclick="setAdminTab('${tb.id}')" class="flex flex-col items-center py-1.5 ${state.adminTab === tb.id ? 'text-amber-400' : 'text-slate-400'}"><i class="fa-solid ${tb.icon} text-base mb-0.5"></i><span class="text-[9px] font-semibold truncate max-w-full px-0.5">${tb.label}</span></button>`).join('')}
+          </nav>
+        </div>
+      `;
+    }
+
+    function renderAdminOverview() {
+      const adminUrl = getAdminPortalUrl();
+      return `
+        <div class="space-y-6">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500 font-semibold">Students</div><div class="text-2xl font-extrabold text-blue-600 mt-1">${Object.keys(state.students).length}</div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500 font-semibold">Subjects</div><div class="text-2xl font-extrabold text-emerald-600 mt-1">${state.subjects.filter(s => !s.customOwnerMobile).length}</div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500 font-semibold">Chapters</div><div class="text-2xl font-extrabold text-indigo-600 mt-1">${state.chapters.length}</div></div>
+            <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"><div class="text-xs text-slate-500 font-semibold">Backend</div><div class="text-sm font-extrabold text-amber-500 mt-2" id="sync-status-text">${state.isSyncing ? t('syncing') : (state.apiConnected ? t('sheetsSynced') : t('localSaved'))}</div></div>
+          </div>
+          <div class="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div class="font-bold text-sm"><i class="fa-solid fa-link text-amber-500 mr-1.5"></i>Dedicated Admin Login Link</div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="text" readonly value="${esc(adminUrl)}" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-mono border border-slate-200 dark:border-slate-700"/>
+              <button onclick="copyAdminPortalLink()" class="px-4 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">${t('copyAdminLink')}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminSyllabusMgr() {
+      const subs = state.subjects.filter(s => !s.customOwnerMobile && s.level === state.adminFilterLevel);
+      const selectedSub = subs.find(s => s.id === state.adminSelectedSubjectId) || subs[0] || null;
+      const chapters = selectedSub ? state.chapters.filter(c => c.subjectId === selectedSub.id).sort((a, b) => a.number - b.number) : [];
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex p-1 rounded-2xl bg-slate-200 dark:bg-slate-800">${['HSC', 'SSC'].map(lvl => `<button onclick="setAdminLevelFilter('${lvl}')" class="px-5 py-2 rounded-xl text-xs font-extrabold ${state.adminFilterLevel === lvl ? 'bg-white dark:bg-slate-900 text-blue-600 shadow' : 'text-slate-500'}">${lvl}</button>`).join('')}</div>
+            <button onclick="openAdminSubjectModal()" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold">+ Add Subject (${state.adminFilterLevel})</button>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div class="lg:col-span-4 space-y-2.5">
+              ${subs.map(s => `
+                <div onclick="selectAdminSubject('${escJs(s.id)}')" class="p-3.5 rounded-2xl border cursor-pointer ${selectedSub && selectedSub.id === s.id ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'}">
+                  <div class="flex justify-between gap-2">
+                    <div>
+                      <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-md mb-1 ${s.isCommon ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'}">${s.isCommon ? 'Common' : esc(s.division)}</span>
+                      <div class="font-bold text-sm">${esc(s.name)}</div>
+                    </div>
+                    <div class="flex items-center gap-1" onclick="event.stopPropagation()">
+                      <button onclick="openAdminSubjectModal('${escJs(s.id)}')" class="p-1.5 text-slate-400 hover:text-blue-600"><i class="fa-solid fa-pen text-xs"></i></button>
+                      <button onclick="confirmDeleteSubject('${escJs(s.id)}', '${escJs(s.name)}')" class="p-1.5 text-slate-400 hover:text-rose-500"><i class="fa-solid fa-trash text-xs"></i></button>
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div class="lg:col-span-8">
+              ${selectedSub ? `
+                <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                  <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div><h4 class="font-extrabold text-base">${esc(selectedSub.name)}</h4><p class="text-xs text-slate-500">${selectedSub.isCommon ? 'Common for All' : selectedSub.division}</p></div>
+                    <button onclick="openAdminChapterModal('${escJs(selectedSub.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Add Chapter</button>
+                  </div>
+                  <div class="divide-y divide-slate-100 dark:divide-slate-800">
+                    ${chapters.map(ch => `
+                      <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div class="flex items-center gap-2 flex-wrap"><span class="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">Ch.${ch.number}</span><span class="font-bold text-sm">${esc(ch.name)}</span>${badgeDifficulty(ch.difficulty)}${badgeImportance(ch.importance)}</div>
+                          <div class="text-[11px] text-slate-500 mt-1">${(ch.boardStats || []).map(r => `${r.year} (M:${r.mcq}, S:${r.sq}, C:${r.cq})`).join(' • ') || 'No board stats'}</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <button onclick="openAdminChapterModal('${escJs(selectedSub.id)}', '${escJs(ch.id)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Edit</button>
+                          <button onclick="deleteAdminChapter('${escJs(ch.id)}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 text-xs font-bold"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminSubsectionsMgr() {
+      const defs = state.meta.defaultSubsections || DEFAULT_META.defaultSubsections;
+      return `
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          ${['mcq', 'sq', 'cq'].map(key => `
+            <div class="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+              <h4 class="font-extrabold text-sm uppercase text-blue-600">${key.toUpperCase()} Default Subsections</h4>
+              <div class="space-y-2">
+                ${(defs[key] || []).map(item => `<div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs font-semibold"><span>${esc(item)}</span><button onclick="removeAdminDefaultSubsection('${key}', '${escJs(item)}')" class="text-rose-500"><i class="fa-solid fa-xmark"></i></button></div>`).join('')}
+              </div>
+              <form onsubmit="addAdminDefaultSubsection(event, '${key}')" class="flex gap-2">
+                <input id="adm-def-${key}" type="text" required placeholder="Add default item..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"/>
+                <button type="submit" class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Add</button>
+              </form>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderAdminNotifsMgr() {
+      const tpls = state.meta.notificationTemplates || DEFAULT_META.notificationTemplates;
+      return `
+        <form onsubmit="saveAdminNotifTemplates(event)" class="max-w-2xl p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          <p class="text-xs text-slate-500">Variables: <code>{subject}</code> <code>{date}</code> <code>{progress}</code> <code>{remaining}</code></p>
+          <div><label class="block text-xs font-bold text-amber-600 uppercase mb-1.5">3 Days Before Deadline</label><textarea id="tpl-3day" rows="3" required class="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">${esc(tpls.threeDays)}</textarea></div>
+          <div><label class="block text-xs font-bold text-rose-600 uppercase mb-1.5">1 Day Before Deadline</label><textarea id="tpl-1day" rows="3" required class="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm">${esc(tpls.oneDay)}</textarea></div>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">${t('saveChanges')}</button>
+        </form>
+      `;
+    }
+
+    function renderAdminStudentsList() {
+      const list = Object.values(state.students);
+      return `
+        <div class="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 dark:bg-slate-800 text-xs uppercase text-slate-500"><tr><th class="px-4 py-3">Name</th><th class="px-4 py-3">Mobile</th><th class="px-4 py-3">Class</th><th class="px-4 py-3">Division</th></tr></thead>
+            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+              ${list.length ? list.map(s => `<tr><td class="px-4 py-3 font-bold">${esc(s.name)}</td><td class="px-4 py-3 font-mono text-xs">${esc(s.mobile)}</td><td class="px-4 py-3">${s.level === 'OTHERS' ? esc(s.customClass) : `${s.level} (${s.subClass})`}</td><td class="px-4 py-3">${esc(s.division || '—')}</td></tr>`).join('') : `<tr><td colspan="4" class="px-4 py-8 text-center text-slate-400">No students registered yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderAdminProfileMgr() {
+      const prof = state.meta.adminProfile || DEFAULT_META.adminProfile;
+      return `
+        <form onsubmit="saveAdminProfile(event)" class="max-w-xl p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          <h3 class="font-bold text-lg">Admin Profile & Credentials</h3>
+          <div><label class="block text-xs font-semibold text-slate-500 mb-1">Display Name</label><input id="ap-name" type="text" required value="${esc(prof.name)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">Title</label><input id="ap-title" type="text" value="${esc(prof.title || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">Contact</label><input id="ap-contact" type="text" value="${esc(prof.contact || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+          </div>
+          <hr class="border-slate-200 dark:border-slate-800"/>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">Admin Login ID</label><input id="ap-user" type="text" required value="${esc(state.meta.adminUsername || 'admin')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+            <div><label class="block text-xs font-semibold text-slate-500 mb-1">New Password</label><input id="ap-pass" type="password" placeholder="Keep current" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"/></div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm">${t('saveChanges')}</button>
+            <button type="button" onclick="handleLogout()" class="px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-bold text-sm transition"><i class="fa-solid fa-right-from-bracket mr-1.5"></i>${t('logout')}</button>
+          </div>
+        </form>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      if (!root) return;
+      if (!state.currentUser) root.innerHTML = state.isAdminRoute ? renderAdminAuthView() : renderStudentAuthView();
+      else if (state.currentUser.role === 'admin') root.innerHTML = renderAdminShell();
+      else root.innerHTML = renderStudentShell();
+    }
+
+    window.addEventListener('hashchange', () => { checkAdminRoute(); if (!state.currentUser) render(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.altKey && (e.key === 'a' || e.key === 'A') && !state.currentUser) {
+        window.location.hash = '#admin'; checkAdminRoute(); render();
+      }
+    });
+
+    // Boot App Instantly (never blocks on network)
+    const bootLogoEl = document.getElementById('boot-logo');
+    if (bootLogoEl) bootLogoEl.innerHTML = APP_LOGO_SVG;
+    applyTheme();
+    initPwa();
+    checkAdminRoute();
+    loadLocalDb();
+    state.initialized = true;
+    render();
+    loadFromAppsScript(true);
+  </script>
+</body>
+</html>
